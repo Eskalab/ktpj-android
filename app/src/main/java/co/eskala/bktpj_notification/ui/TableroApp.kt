@@ -39,7 +39,7 @@ fun TableroApp(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var step by rememberSaveable { mutableStateOf(if (Prefs.isOnboarded(ctx)) Step.DONE else Step.CONNECT) }
+    var step by rememberSaveable { mutableStateOf(if (Prefs.isOnboarded(ctx) || co.eskala.bktpj_notification.BuildConfig.IS_QA) Step.DONE else Step.CONNECT) }
     var notGrantedYet by rememberSaveable { mutableStateOf(false) }
 
     // Sin rememberSaveable a propósito: no queremos la contraseña en el estado guardado.
