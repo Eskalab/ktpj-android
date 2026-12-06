@@ -2,6 +2,7 @@ package co.eskala.bktpj_notification.ui.history
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -74,6 +75,18 @@ fun HistoryScreen(
         Filter.ERROR -> captures.filter { it.status == CaptureStatus.ERROR }
     }
     val byDay = shown.groupBy { dayKey(it.at) }
+    // Gasto abierto en detalle (por id: si la lista se actualiza, sigue mostrando la versión nueva).
+    var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    captures.firstOrNull { it.id == openId }?.let { cap ->
+        CaptureDetailSheet(
+            cap,
+            onDismiss = { openId = null },
+            isFixed = FixedStore.keyOf(cap) in fixed,
+            onToggleFixed = onToggleFixed?.let { f -> { f(cap) } },
+            retrying = cap.id in retrying,
+            onRetry = { onRetry(cap.id) },
+        )
+    }
 
     LazyColumn(
         modifier.fillMaxSize().background(c.bg),
@@ -115,6 +128,7 @@ fun HistoryScreen(
             items(list, key = { it.id }) { cap ->
                 HistoryRow(
                     cap,
+                    onOpen = { openId = cap.id },
                     retrying = cap.id in retrying,
                     onRetry = { onRetry(cap.id) },
                     isFixed = FixedStore.keyOf(cap) in fixed,
@@ -127,13 +141,14 @@ fun HistoryScreen(
 
 /** Fila: comercio | monto; "HH:mm · Inbox + Hoy" | "✓ Guardado" o pill "Reintentar". Divisor inferior `line`. */
 @Composable
-private fun HistoryRow(cap: Capture, retrying: Boolean, onRetry: () -> Unit, isFixed: Boolean = false, onToggleFixed: (() -> Unit)? = null) {
+private fun HistoryRow(cap: Capture, onOpen: () -> Unit, retrying: Boolean, onRetry: () -> Unit, isFixed: Boolean = false, onToggleFixed: (() -> Unit)? = null) {
     val c = KtpjTheme.colors
     val t = KtpjTheme.type
     val line = c.line
     Column(
         Modifier
             .fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = "Ver detalle", onClick = onOpen)
             .drawBehind {
                 val y = size.height - 0.5.dp.toPx()
                 drawLine(line, Offset(0f, y), Offset(size.width, y), KtpjDimens.divider.toPx())
