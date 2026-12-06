@@ -95,8 +95,9 @@ fun TasksScreen(
         verticalArrangement = Arrangement.spacedBy(KtpjDimens.cardGapSmall),
     ) {
         item {
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Tareas", style = t.screenTitle, color = c.fg, modifier = Modifier.weight(1f).semantics { heading() })
+            // Título solo en su línea; los botones van debajo (al lado se veía apretado).
+            Text("Tareas", style = t.screenTitle, color = c.fg, modifier = Modifier.semantics { heading() })
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinePill("Calendario", onClick = onOpenCalendar)
                 androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
                 OutlinePill(if (refreshing) "…" else "Actualizar", onClick = onRefresh, enabled = !refreshing)
