@@ -38,7 +38,8 @@ object NuParser {
         for (re in PURCHASE) {
             val m = re.find(full) ?: continue
             val amount = m.groupValues.getOrNull(1)
-            val merchant = m.groupValues.getOrNull(2)?.trim()?.removeSuffix(".")
+            // Primero las reglas fijas por formato de Nu; si no aplican, lo que siga a "en".
+            val merchant = NuMerchant.extract(full) ?: m.groupValues.getOrNull(2)?.trim()?.removeSuffix(".")
             return NuTransaction(
                 title = if (!merchant.isNullOrBlank()) "Nu: \$$amount en $merchant"
                         else "Nu: \$$amount",
@@ -55,7 +56,7 @@ object NuParser {
             return NuTransaction(
                 title = "Nu: +\$$amount recibido",
                 amount = amount,
-                merchant = null,
+                merchant = NuMerchant.extract(full),
                 type = "abono",
                 rawText = full
             )
@@ -65,7 +66,7 @@ object NuParser {
         return NuTransaction(
             title = if (notifTitle.isNotBlank()) "Nu: $notifTitle" else "Notificación Nu",
             amount = amount,
-            merchant = null,
+            merchant = NuMerchant.extract(full),
             type = "desconocido",
             rawText = full
         )

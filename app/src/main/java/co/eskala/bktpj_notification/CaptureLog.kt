@@ -29,6 +29,8 @@ data class Capture(
     /** Nombre para mostrar: comercio, o el título sin el prefijo "Nu: ". */
     val label: String
         get() = tx.merchant?.takeIf { it.isNotBlank() }
+            // Capturas viejas de Nu sin comercio: sacarlo del texto con las reglas fijas.
+            ?: (if (source == CaptureSource.NU) NuMerchant.extract(tx.rawText) else null)
             ?: when (tx.type) {
                 "abono" -> if (source == CaptureSource.NU) "Transferencia" else "Abono"
                 else -> tx.title.removePrefix("Nu: ").removePrefix("Manual: ")
