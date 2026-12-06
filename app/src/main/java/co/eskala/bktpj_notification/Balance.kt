@@ -29,7 +29,7 @@ object FixedStore {
 
     /** Clave del comercio: sin tildes, minúsculas, espacios simples. */
     fun keyOf(c: Capture): String =
-        Normalizer.normalize(c.label, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
+        Normalizer.normalize(c.originalLabel, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "")
             .lowercase().trim().replace(Regex("\\s+"), " ")
 
     fun isFixed(c: Capture): Boolean = keyOf(c) in _fixed.value
@@ -70,7 +70,7 @@ data class Balance(
             val ok = list.filter(::counted)
             val (inc, out) = ok.partition(::isIncome)
             val (fix, vari) = out.partition { FixedStore.keyOf(it) in fixed }
-            fun top(l: List<Capture>) = l.groupBy { it.label }
+            fun top(l: List<Capture>) = l.groupBy { it.originalLabel }
                 .map { (k, v) -> k to v.sumOf { Money.parse(it.tx.amount) ?: 0.0 } }
                 .sortedByDescending { it.second }
                 .take(5)

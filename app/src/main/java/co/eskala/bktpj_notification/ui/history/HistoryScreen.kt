@@ -25,6 +25,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import co.eskala.bktpj_notification.TxNotes
+import kotlinx.coroutines.launch
 import co.eskala.bktpj_notification.Capture
 import co.eskala.bktpj_notification.Balance
 import co.eskala.bktpj_notification.FixedStore
@@ -77,9 +79,23 @@ fun HistoryScreen(
     val byDay = shown.groupBy { dayKey(it.at) }
     // Gasto abierto en detalle (por id: si la lista se actualiza, sigue mostrando la versión nueva).
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    // Traer las notas puestas en la web (y subir las pendientes) al abrir la pantalla.
+    if (!androidx.compose.ui.platform.LocalInspectionMode.current) {
+        androidx.compose.runtime.LaunchedEffect(Unit) { TxNotes.sync(ctx) }
+    }
     captures.firstOrNull { it.id == openId }?.let { cap ->
         CaptureDetailSheet(
-            cap,
+            onSaveNote = { note ->
+                scope.launch {
+                    val synced = TxNotes.set(ctx, cap.id, note)
+                    if (!synced && TxNotes.hasRow(cap)) {
+                        android.widget.Toast.makeText(ctx, "Nota guardada en el celular; se sube a Spur con conexión", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+            cap = cap,
             onDismiss = { openId = null },
             isFixed = FixedStore.keyOf(cap) in fixed,
             onToggleFixed = onToggleFixed?.let { f -> { f(cap) } },
@@ -169,7 +185,8 @@ private fun HistoryRow(cap: Capture, onOpen: () -> Unit, retrying: Boolean, onRe
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (cap.status == CaptureStatus.ERROR) "${cap.hour()} · ${cap.error ?: "Error"}" else "${cap.hour()} · ${cap.destinations}",
+                (if (cap.note != null) "${cap.originalLabel} · " else "") +
+                    if (cap.status == CaptureStatus.ERROR) "${cap.hour()} · ${cap.error ?: "Error"}" else "${cap.hour()} · ${cap.destinations}",
                 style = t.caption,
                 color = c.muted,
                 maxLines = 2,

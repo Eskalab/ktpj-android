@@ -25,9 +25,16 @@ data class Capture(
     val destinations: String = "Inbox",   // "Inbox" | "Inbox + Hoy"
     // Dónde estaba el teléfono al capturar (KTP-7); null = apagado, sin permiso o sin fix.
     val location: TxLocation? = null,
+    // Nota propia ("Regalo mamá"): se muestra en vez del nombre; se comparte con la web por `transactions.note`.
+    val note: String? = null,
+    // La nota cambió en el celular y falta subirla (sin red, o la fila aún no está en la base).
+    val notePending: Boolean = false,
 ) {
-    /** Nombre para mostrar: comercio, o el título sin el prefijo "Nu: ". */
-    val label: String
+    /** Lo que se muestra: la nota propia si hay, si no el nombre original. */
+    val label: String get() = note?.takeIf { it.isNotBlank() } ?: originalLabel
+
+    /** Nombre original: comercio, o el título sin el prefijo "Nu: ". Fijos y resúmenes van por este. */
+    val originalLabel: String
         get() = tx.merchant?.takeIf { it.isNotBlank() }
             // Capturas viejas de Nu sin comercio: sacarlo del texto con las reglas fijas.
             ?: (if (source == CaptureSource.NU) NuMerchant.extract(tx.rawText) else null)
@@ -107,6 +114,8 @@ object CaptureLog {
                 error = o.optStringOrNull("error"),
                 destinations = o.optString("destinations", "Inbox"),
                 location = readLocation(o),
+                note = o.optStringOrNull("note"),
+                notePending = o.optBoolean("notePending", false),
             )
         }
     }
@@ -131,6 +140,8 @@ object CaptureLog {
                 put("status", c.status.name)
                 put("error", c.error ?: JSONObject.NULL)
                 put("destinations", c.destinations)
+                put("note", c.note ?: JSONObject.NULL)
+                put("notePending", c.notePending)
                 c.location?.let { l ->
                     put("location", JSONObject().apply {
                         put("lat", l.lat)

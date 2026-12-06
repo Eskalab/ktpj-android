@@ -15,7 +15,23 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import co.eskala.bktpj_notification.TxNotes
+import co.eskala.bktpj_notification.ui.components.PrimaryButton
+import co.eskala.bktpj_notification.ui.components.SecondaryButton
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -89,6 +105,8 @@ fun CaptureDetailSheet(
     onToggleFixed: (() -> Unit)? = null,
     retrying: Boolean = false,
     onRetry: (() -> Unit)? = null,
+    /** Guardar la nota propia (null = quitarla). */
+    onSaveNote: ((String?) -> Unit)? = null,
 ) {
     val c = KtpjTheme.colors
     val t = KtpjTheme.type
@@ -111,8 +129,11 @@ fun CaptureDetailSheet(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(cap.kindText().uppercase(), style = t.overline, color = c.muted)
                 Text(cap.label, style = t.zoneTitle, color = c.fg, modifier = Modifier.semantics { heading() })
+                if (cap.note != null) Text(cap.originalLabel, style = t.secondary, color = c.muted)
                 cap.signedAmount?.let { Text(it, style = t.hero, color = amountColor(cap)) }
             }
+
+            if (onSaveNote != null) NoteSection(cap, onSaveNote)
 
             Column(
                 Modifier.fillMaxWidth().background(c.card, KtpjShapes.card).padding(KtpjDimens.cardPadding),
@@ -167,6 +188,46 @@ fun CaptureDetailSheet(
             }
 
             (cap.tx.messageId ?: cap.id).let { Text("Id: $it", style = t.monoSmall, color = c.muted) }
+        }
+    }
+}
+
+/** "Tu nota": se ve en vez del nombre en la lista (y en la web). Vacía = se quita. */
+@Composable
+private fun NoteSection(cap: Capture, onSave: (String?) -> Unit) {
+    val c = KtpjTheme.colors
+    val t = KtpjTheme.type
+    var editing by rememberSaveable(cap.id) { mutableStateOf(false) }
+    var text by rememberSaveable(cap.id) { mutableStateOf(cap.note ?: "") }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("TU NOTA", style = t.overline, color = c.muted)
+        if (!editing) {
+            cap.note?.let { Text(it, style = t.body, color = c.fg) }
+            if (cap.notePending && cap.note != null) Text("Guardada en el celular; se sube a Spur cuando haya conexión", style = t.caption, color = c.muted)
+            OutlinePill(if (cap.note == null) "✎ Agregar nota" else "✎ Editar nota", onClick = { text = cap.note ?: ""; editing = true })
+        } else {
+            val save = { onSave(TxNotes.clean(text)); editing = false }
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it.take(TxNotes.MAX) },
+                singleLine = true,
+                textStyle = t.body.copy(color = c.fg),
+                cursorBrush = SolidColor(c.fg),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Tu nota" },
+                decorationBox = { inner ->
+                    Box(Modifier.fillMaxWidth().border(KtpjDimens.borderField, c.fg, KtpjShapes.row).padding(KtpjDimens.cardPadding)) {
+                        if (text.isEmpty()) Text("Ej.: Regalo mamá", style = t.body, color = c.muted)
+                        inner()
+                    }
+                },
+            )
+            Text("Se verá en vez de «${cap.originalLabel}». Déjala vacía para quitarla.", style = t.caption, color = c.muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(KtpjDimens.cardGap)) {
+                SecondaryButton("Cancelar", onClick = { editing = false }, modifier = Modifier.weight(1f))
+                PrimaryButton("Guardar", onClick = save, modifier = Modifier.weight(1f))
+            }
         }
     }
 }

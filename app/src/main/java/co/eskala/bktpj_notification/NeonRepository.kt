@@ -195,6 +195,39 @@ object NeonRepository {
         return Result.success(cardId)
     }
 
+    /**
+     * Nota propia de un movimiento (null la quita). Busca la fila por message_id; las capturas viejas sin id
+     * (antes de KTP-8) por el mismo texto y la hora más cercana (±1 día). Devuelve cuántas filas cambió (0 o 1).
+     */
+    suspend fun setTxNote(ctx: Context, messageId: String?, rawText: String, at: Long, note: String?): Result<Int> =
+        sql(
+            ctx,
+            """UPDATE transactions SET note = $1 WHERE id = (
+                 SELECT id FROM transactions
+                 WHERE message_id = $2::text
+                    OR ($2::text IS NULL AND raw_snippet = $3
+                        AND abs(extract(epoch FROM occurred_at) * 1000 - $4::bigint) < 86400000)
+                 ORDER BY abs(extract(epoch FROM occurred_at) * 1000 - $4::bigint)
+                 LIMIT 1
+               ) RETURNING id""",
+            listOf(note, messageId, rawText, at.toString()),
+        ).mapCatching { it.getJSONArray("rows").length() }
+
+    /** Todas las notas puestas (en el celular o en la web), para mostrarlas también aquí. */
+    suspend fun fetchTxNotes(ctx: Context): Result<List<RemoteNote>> =
+        sql(
+            ctx,
+            """SELECT message_id, raw_snippet, (extract(epoch FROM occurred_at) * 1000)::bigint AS at_ms, note
+               FROM transactions WHERE note IS NOT NULL LIMIT 5000""",
+            emptyList(),
+        ).mapCatching { obj ->
+            val rows = obj.getJSONArray("rows")
+            (0 until rows.length()).map { i ->
+                val r = rows.getJSONObject(i)
+                RemoteNote(r.str("message_id"), r.str("raw_snippet") ?: "", r.get("at_ms").toString().toLong(), r.getString("note"))
+            }
+        }
+
     data class ColumnCount(val title: String, val count: Int)
 
     /** Título y tarjetas pendientes (no archivadas ni hechas) de las columnas de Inbox y Hoy (04 Inicio). */
