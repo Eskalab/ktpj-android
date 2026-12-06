@@ -223,13 +223,19 @@ fun dueLabel(due: String): String = when (dayOffset(due)) {
 fun isOverdue(due: String): Boolean = (dayOffset(due) ?: 0) < 0
 fun isToday(due: String): Boolean = dayOffset(due) == 0
 
-/** Calendario para elegir la fecha de la tarea; "Quitar fecha" la deja sin fecha. */
+/**
+ * Calendario para elegir la fecha de la tarea; "Quitar fecha" la deja sin fecha.
+ * Con [allowPast] en false los días antes de hoy salen deshabilitados (nueva tarea).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TaskDatePicker(initial: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
+fun TaskDatePicker(initial: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit, allowPast: Boolean = true) {
     val utc = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") } }
+    val todayIso = ISO.format(Date())
+    val start = if (allowPast || (initial != null && initial >= todayIso)) initial else todayIso
     val state = rememberDatePickerState(
-        initialSelectedDateMillis = (initial ?: ISO.format(Date())).let { runCatching { utc.parse(it)?.time }.getOrNull() },
+        initialSelectedDateMillis = (start ?: todayIso).let { runCatching { utc.parse(it)?.time }.getOrNull() },
+        selectableDates = if (allowPast) androidx.compose.material3.DatePickerDefaults.AllDates else remember(todayIso) { notBefore(todayIso) },
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,
@@ -244,13 +250,25 @@ fun TaskDatePicker(initial: String?, onPick: (String?) -> Unit, onDismiss: () ->
     }
 }
 
+/** Días seleccionables desde [todayIso] (YYYY-MM-DD, hora local) en adelante. */
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun notBefore(todayIso: String): androidx.compose.material3.SelectableDates {
+    val utc = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    val min = utc.parse(todayIso)!!.time
+    val minYear = todayIso.take(4).toInt()
+    return object : androidx.compose.material3.SelectableDates {
+        override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= min
+        override fun isSelectableYear(year: Int) = year >= minYear
+    }
+}
+
 /**
  * Selector de fecha de una tarea: Sin fecha · Hoy · Mañana · Otra… (abre el calendario).
  * [value] en formato YYYY-MM-DD o null. FlowRow para que "Otra…" no se salga en pantallas angostas.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun DueChips(value: String?, onChange: (String?) -> Unit) {
+fun DueChips(value: String?, onChange: (String?) -> Unit, allowPast: Boolean = true) {
     var picking by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     val today = ISO.format(Date())
     val tomorrow = ISO.format(java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, 1) }.time)
@@ -269,6 +287,7 @@ fun DueChips(value: String?, onChange: (String?) -> Unit) {
             initial = value,
             onPick = { picking = false; onChange(it) },
             onDismiss = { picking = false },
+            allowPast = allowPast,
         )
     }
 }
