@@ -124,8 +124,9 @@ class TxLocationQaTest {
     }
 
     /**
-     * Revisión (INSERT en transactions): cada columna tiene su valor y los $n del VALUES van de $1 a $12,
-     * que es lo que se envía (8 de siempre + 3 de ubicación de KTP-7 + la hora real de captura de KTP-8).
+     * Revisión (INSERT en transactions): cada columna tiene su valor y los $n del VALUES van de $1 a $14,
+     * que es lo que se envía (8 de siempre + 3 de ubicación de KTP-7 + la hora real de captura de KTP-8
+     * + traslado y cuenta de destino de Bolsillos).
      * Lee el texto del SQL desde el código. Al integrar KTP-7 con KTP-8 se pasó de $11 a $12 y se separan
      * los valores por comas de primer nivel (COALESCE(…, NOW()) lleva una coma dentro).
      */
@@ -140,7 +141,9 @@ class TxLocationQaTest {
         val vals = splitTopLevel(q.groupValues[2]).map { it.trim() }.filter { it.isNotEmpty() }
         assertEquals("columnas vs valores", cols.size, vals.size)
         val placeholders = Regex("""\$(\d+)""").findAll(q.groupValues[2]).map { it.groupValues[1].toInt() }.toSet()
-        assertEquals((1..12).toSet(), placeholders)
+        assertEquals((1..14).toSet(), placeholders)
+        assertEquals("\$13::boolean", vals[cols.indexOf("transfer")])
+        assertEquals("\$14::text", vals[cols.indexOf("counter_account")])
         assertEquals("\$9::double precision", vals[cols.indexOf("location_lat")])
         assertEquals("\$10::double precision", vals[cols.indexOf("location_lng")])
         assertEquals("\$11::text", vals[cols.indexOf("location_address")])

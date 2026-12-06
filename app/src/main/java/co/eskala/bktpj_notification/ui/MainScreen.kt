@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
 private enum class Tab(val label: String) { INICIO("Inicio"), TAREAS("Tareas"), GASTOS("Gastos"), AJUSTES("Ajustes") }
 
 /** Pantallas que se abren encima de las pestañas. */
-private enum class Overlay { MANUAL, SHORTCUT, NEW_TASK, EDIT_TASK, SUMMARY, EPIC, BALANCE, POMODORO, NEW_HABIT, EDIT_HABIT, HABIT, CALENDAR, DESTINATIONS, NEON }
+private enum class Overlay { MANUAL, SHORTCUT, NEW_TASK, EDIT_TASK, SUMMARY, EPIC, BALANCE, BOLSILLOS, POMODORO, NEW_HABIT, EDIT_HABIT, HABIT, CALENDAR, DESTINATIONS, NEON }
 
 /** App ya configurada: Inicio (dashboard) / Tareas / Gastos / Ajustes con navegación inferior. */
 @Composable
@@ -409,6 +409,11 @@ fun MainScreen(
 
         Overlay.BALANCE -> {
             BalanceScreen(captures = captures, fixed = fixed, onBack = { overlay = null })
+            return
+        }
+
+        Overlay.BOLSILLOS -> {
+            co.eskala.bktpj_notification.ui.bolsillos.BolsillosScreen(onBack = { overlay = null })
             return
         }
 
@@ -772,6 +777,7 @@ fun MainScreen(
                     fixed = fixed,
                     onToggleFixed = ::toggleFixed,
                     onOpenBalance = { overlay = Overlay.BALANCE },
+                    onOpenBolsillos = { overlay = Overlay.BOLSILLOS },
                 )
 
                 Tab.AJUSTES -> SettingsScreen(

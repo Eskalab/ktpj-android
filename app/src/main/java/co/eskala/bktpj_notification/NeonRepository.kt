@@ -161,11 +161,11 @@ object NeonRepository {
             INSERT INTO transactions (
                 id, message_id, account, bank, amount, currency,
                 merchant, last4, occurred_at, received_at, status, raw_snippet, created_at,
-                location_lat, location_lng, location_address
+                location_lat, location_lng, location_address, transfer, counter_account
             ) VALUES (
                 $1, $2, $6, $7, $3, 'COP',
                 $4, $8, COALESCE(to_timestamp($12::bigint / 1000.0) AT TIME ZONE 'UTC', NOW()), NOW(), 'UNREVIEWED', $5, NOW(),
-                $9::double precision, $10::double precision, $11::text
+                $9::double precision, $10::double precision, $11::text, $13::boolean, $14::text
             )
             ON CONFLICT (message_id) DO NOTHING
         """.trimIndent()
@@ -189,7 +189,7 @@ object NeonRepository {
         val card = sql(ctx, cardQuery, listOf(columnId, cardId, tx.title, tx.rawText, srcId, sourceFrom, sourceType))
         if (card.isFailure) return Result.failure(card.exceptionOrNull()!!)
         if (withTransaction && tx.recordTransaction) {
-            sql(ctx, txQuery, listOf(txId, srcId, amount, tx.merchant ?: account, tx.rawText, account, bank, tx.last4) + TxLocation.sqlParams(location) + listOf(occurredAt?.toString()))
+            sql(ctx, txQuery, listOf(txId, srcId, amount, tx.merchant ?: account, tx.rawText, account, bank, tx.last4) + TxLocation.sqlParams(location) + listOf(occurredAt?.toString(), tx.transfer.toString(), tx.counterAccount))
         }
 
         return Result.success(cardId)
@@ -232,6 +232,37 @@ object NeonRepository {
                 RemoteNote(r.str("message_id"), r.str("raw_snippet") ?: "", r.get("at_ms").toString().toLong(), r.str("note"), r.optBoolean("remote", false), r.optBoolean("transfer", false))
             }
         }
+
+    /** Bolsillos con su saldo, calculado en la base (vista `spur_account_balances`, la misma de la web). */
+    suspend fun fetchBolsillos(ctx: Context): Result<List<Bolsillo>> =
+        sql(
+            ctx,
+            """SELECT id, name, kind, balance::float8 AS balance, movements,
+                      (extract(epoch FROM opening_at) * 1000)::bigint AS opening_ms
+               FROM spur_account_balances ORDER BY position""",
+            emptyList(),
+        ).mapCatching { obj ->
+            val rows = obj.getJSONArray("rows")
+            (0 until rows.length()).map { i ->
+                val r = rows.getJSONObject(i)
+                Bolsillo(
+                    id = r.getString("id"), name = r.getString("name"), credit = r.optString("kind") == "credito",
+                    balance = if (r.isNull("balance")) null else r.get("balance").toString().toDouble(),
+                    movements = r.optInt("movements", 0),
+                    openingAt = if (r.isNull("opening_ms")) null else r.get("opening_ms").toString().toLong(),
+                )
+            }
+        }
+
+    /** Saldo de hoy (deuda en tarjetas); null lo quita. Desde ahora cada movimiento lo mueve. */
+    suspend fun setBolsilloBalance(ctx: Context, id: String, amount: Double?): Result<Unit> =
+        sql(
+            ctx,
+            """UPDATE spur_accounts SET opening_balance = $2::numeric,
+                 opening_at = CASE WHEN $2::numeric IS NULL THEN NULL ELSE NOW() AT TIME ZONE 'UTC' END
+               WHERE id = $1""",
+            listOf(id, amount?.let { String.format(java.util.Locale.US, "%.2f", it) }),
+        ).map { }
 
     /** Ajuste compartido con la web (`spur_settings`), p. ej. "own_names". null si no está puesto. */
     suspend fun getSetting(ctx: Context, key: String): Result<String?> =

@@ -11,8 +11,11 @@ data class NuTransaction(
     val last4: String? = null,
     // Id estable del movimiento (p. ej. del SMS) para no duplicarlo si llega dos veces.
     val messageId: String? = null,
-    // false = solo tarjeta, sin fila en `transactions` (p. ej. depósitos: la tabla no distingue ingresos).
+    // false = solo tarjeta, sin fila en `transactions`.
     val recordTransaction: Boolean = true,
+    // Traslado entre tus cuentas (p. ej. pago de la TC desde ahorros) y la otra cuenta (id de `spur_accounts`).
+    val transfer: Boolean = false,
+    val counterAccount: String? = null,
 )
 
 object NuParser {

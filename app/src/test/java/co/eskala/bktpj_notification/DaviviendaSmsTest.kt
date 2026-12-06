@@ -48,11 +48,21 @@ class DaviviendaSmsTest {
         assertEquals("400.000", tx.amount)
     }
 
-    @Test fun depositoSoloTarjeta() {
+    @Test fun depositoEsAbonoConFila() {
+        // Bolsillos: el depósito sube el saldo de ahorros, así que ahora sí queda en `transactions`.
         val tx = parse("DAVIVIENDA: Deposito \$38,845,000, Cta de Ahorros *8204, Hora 10:06, Lugar BTA CONTADOR.")!!
         assertEquals("abono", tx.type)
         assertEquals("38.845.000", tx.amount)
-        assertFalse(tx.recordTransaction)
+        assertTrue(tx.recordTransaction)
+        assertEquals("Ahorros 8204", tx.account)
+    }
+
+    @Test fun pagoDeTarjetaEsTraslado() {
+        val tx = parse("DAVIVIENDA: Descuento Pago Tarjeta de Credito, \$2,200,000, Cta de Ahorros *8204, Hora 13:05, Lugar App Davivienda.")!!
+        assertTrue(tx.transfer)
+        assertEquals("davivienda-tc", tx.counterAccount)
+        assertEquals("Ahorros 8204", tx.account)
+        assertEquals("2.200.000", tx.amount)
     }
 
     @Test fun ignorados() {
@@ -62,7 +72,6 @@ class DaviviendaSmsTest {
             "DAVIVIENDA: Compra Reversada(o) , \$300, Tarjeta *8066, Hora 16:06,Lugar DLO*DiDi CO Payin (Reg.",
             "DAVIVIENDA: Transaccion Declinada,CVV errado, \$5,000, Tarjeta *8066. Verifique los datos en la App Davivienda.",
             "DAVIVIENDA: Descuento Transferencia Bolsillo a Cuenta, \$2,200,000, Cta de Ahorros *4792, Hora 13:05, Lugar App Davivienda.",
-            "DAVIVIENDA: Descuento Pago Tarjeta de Credito, \$2,200,000, Cta de Ahorros *8204, Hora 13:05, Lugar App Davivienda.",
             "DAVIVIENDA: Avance . Aprobado(a), \$40,000, Tarjeta *8066, Hora 22:50,Lugar AUTORIZ DAVIPAYTRE DAV.",
             "DAVIVIENDA: Abono Uso Tarjeta de Credito, \$1,535,000, Cta de Ahorros *8204,Hora 23:00,Lugar App Davivienda.",
             "Ha ingresado exitosamente a la App Davivienda - 06:09:20",

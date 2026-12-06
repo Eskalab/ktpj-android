@@ -37,6 +37,7 @@ fun GastosScreen(
     fixed: Set<String> = emptySet(),
     onToggleFixed: ((co.eskala.bktpj_notification.Capture) -> Unit)? = null,
     onOpenBalance: () -> Unit = {},
+    onOpenBolsillos: () -> Unit = {},
 ) {
     val c = KtpjTheme.colors
     HistoryScreen(
@@ -71,6 +72,7 @@ fun GastosScreen(
                     OutlinePill("+ Gasto manual", onClick = onAddManual, modifier = Modifier.weight(1f))
                     OutlinePill("Balance del mes", onClick = onOpenBalance, modifier = Modifier.weight(1f))
                 }
+                OutlinePill("Bolsillos (saldos)", onClick = onOpenBolsillos, modifier = Modifier.fillMaxWidth())
             }
         },
     )
