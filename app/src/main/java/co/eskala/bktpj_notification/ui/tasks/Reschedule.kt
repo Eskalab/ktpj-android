@@ -3,8 +3,8 @@ package co.eskala.bktpj_notification.ui.tasks
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.ui.input.pointer.pointerInput
@@ -76,9 +76,9 @@ fun bulkRescheduleMessage(count: Int, due: String?, today: LocalDate): String =
 
 /**
  * Fila compacta dentro de una tarjeta atrasada: Hoy · Mañana · 📅 Otra. Cada botón se anuncia
- * con la tarea ("Pasar a hoy LAV-3"). FlowRow: en pantallas angostas "Otra" baja de línea.
+ * con la tarea ("Pasar a hoy LAV-3"). Siempre en una sola línea: los tres se reparten el ancho
+ * por igual y, si no cabe, el texto se achica antes que bajar de línea.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RescheduleChips(
     task: SpurTask,
@@ -90,12 +90,13 @@ fun RescheduleChips(
     val ref = taskRef(task)
     // Sin separación: las áreas de toque de 44dp quedan pegadas (la píldora visual deja el aire),
     // y lo que caiga en la fila sin tocar un botón no abre "Editar tarea".
-    FlowRow(
-        modifier.blockParentClicks().padding(top = 2.dp),
+    Row(
+        modifier.fillMaxWidth().blockParentClicks().padding(top = 2.dp),
     ) {
-        SmallChip("Hoy", "Pasar a hoy $ref", enabled) { onQuick(QuickDue.HOY) }
-        SmallChip("Mañana", "Pasar a mañana $ref", enabled) { onQuick(QuickDue.MANANA) }
-        SmallChip("📅 Otra", "Elegir otra fecha para $ref", enabled, onOther)
+        val each = Modifier.weight(1f)
+        SmallChip("Hoy", "Pasar a hoy $ref", enabled, each, compact = true) { onQuick(QuickDue.HOY) }
+        SmallChip("Mañana", "Pasar a mañana $ref", enabled, each, compact = true) { onQuick(QuickDue.MANANA) }
+        SmallChip("📅 Otra", "Elegir otra fecha para $ref", enabled, each, compact = true, onClick = onOther)
     }
 }
 
@@ -104,27 +105,41 @@ fun RescheduleChips(
  * [KtpjDimens.minTouchTarget] (44dp): un toque en el borde sigue siendo del botón.
  */
 @Composable
-internal fun SmallChip(text: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+internal fun SmallChip(
+    text: String,
+    label: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,   // dentro de una fila de reparto igual: menos relleno y texto de una línea
+    onClick: () -> Unit,
+) {
     val c = KtpjTheme.colors
     Box(
-        Modifier
+        modifier
             .sizeIn(minWidth = KtpjDimens.minTouchTarget, minHeight = KtpjDimens.minTouchTarget)
             .blockParentClicks()   // por fuera del clickable: deshabilitado o no, el toque no llega a la tarjeta ni al encabezado
             .alpha(if (enabled) 1f else 0.4f)
             .clip(KtpjShapes.pill)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label }
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = if (compact) 2.dp else 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier
+            (if (compact) Modifier.fillMaxWidth() else Modifier)
                 .heightIn(min = 32.dp)
                 .border(1.dp, c.border, KtpjShapes.pill)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = if (compact) 4.dp else 12.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(text, style = KtpjTheme.type.captionStrong, color = c.fg)
+            Text(
+                text,
+                style = KtpjTheme.type.captionStrong,
+                color = c.fg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
         }
     }
 }
