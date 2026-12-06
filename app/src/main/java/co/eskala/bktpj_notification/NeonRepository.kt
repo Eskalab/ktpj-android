@@ -237,7 +237,7 @@ object NeonRepository {
     suspend fun fetchBolsillos(ctx: Context): Result<List<Bolsillo>> =
         sql(
             ctx,
-            """SELECT id, name, kind, balance::float8 AS balance, movements,
+            """SELECT id, name, kind, round(balance)::float8 AS balance, movements,
                       (extract(epoch FROM opening_at) * 1000)::bigint AS opening_ms
                FROM spur_account_balances ORDER BY position""",
             emptyList(),
