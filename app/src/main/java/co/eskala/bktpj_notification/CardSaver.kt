@@ -58,9 +58,12 @@ object CardSaver {
             // Reintento: conservar la nota que ya tenía.
             note = CaptureLog.get(ctx, captureId)?.note,
             remote = CaptureLog.get(ctx, captureId)?.remote ?: false,
-            notePending = CaptureLog.get(ctx, captureId)?.let { it.notePending || it.note != null || it.remote } ?: false,
+            transfer = CaptureLog.get(ctx, captureId)?.transfer ?: false,
+            notePending = CaptureLog.get(ctx, captureId)?.let { it.notePending || it.note != null || it.remote || it.transfer } ?: false,
         )
         CaptureLog.put(ctx, capture)
+        // Traslado entre tus cuentas (tu nombre en Ajustes): no cuenta como gasto ni ingreso.
+        Transfers.apply(ctx, capture)
 
         // Sin red: queda en la cola de capturas y se sube sola; el error solo se avisa si ya no se reintentará.
         val outcome = when {

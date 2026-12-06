@@ -54,8 +54,11 @@ private fun shortError(e: String) = when {
 
 /** Color del monto: abonos en green, el resto en fg. */
 @Composable
-fun amountColor(c: Capture): Color =
-    if (c.tx.type == "abono") KtpjTheme.colors.green else KtpjTheme.colors.fg
+fun amountColor(c: Capture): Color = when {
+    c.transfer -> KtpjTheme.colors.muted
+    c.tx.type == "abono" -> KtpjTheme.colors.green
+    else -> KtpjTheme.colors.fg
+}
 
 /**
  * Tarjeta de captura de Inicio: borde 1.5dp, comercio 16/700, "HH:mm · cargo" 13/500, monto 20/800.

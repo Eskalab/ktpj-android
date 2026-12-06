@@ -50,6 +50,10 @@ object Prefs {
     fun getNuPackage(ctx: Context) = sp(ctx).getString("nu_package", DEFAULT_NU_PKG) ?: DEFAULT_NU_PKG
     fun setNuPackage(ctx: Context, v: String) = sp(ctx).edit().putString("nu_package", v).apply()
 
+    /** Tu nombre como sale en los bancos (varios con |), para detectar traslados entre tus cuentas. */
+    fun getOwnNames(ctx: Context) = sp(ctx).getString("own_names", "") ?: ""
+    fun setOwnNames(ctx: Context, v: String) = sp(ctx).edit().putString("own_names", v).apply()
+
     fun getTheme(ctx: Context) = sp(ctx).getString("theme", "system") ?: "system"
     fun setTheme(ctx: Context, v: String) = sp(ctx).edit().putString("theme", v).apply()
 

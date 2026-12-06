@@ -199,11 +199,11 @@ object NeonRepository {
      * Nota propia de un movimiento (null la quita). Busca la fila por message_id; las capturas viejas sin id
      * (antes de KTP-8) por el mismo texto y la hora más cercana (±1 día). Devuelve cuántas filas cambió (0 o 1).
      */
-    suspend fun setTxNote(ctx: Context, messageId: String?, rawText: String, at: Long, note: String?, remote: Boolean = false): Result<Int> =
+    suspend fun setTxNote(ctx: Context, messageId: String?, rawText: String, at: Long, note: String?, remote: Boolean = false, transfer: Boolean = false): Result<Int> =
         sql(
             ctx,
             // A distancia: sin lugar (se borra la ubicación). Ojo: desmarcarlo no devuelve la ubicación.
-            """UPDATE transactions SET note = $1, remote = $5::boolean,
+            """UPDATE transactions SET note = $1, remote = $5::boolean, transfer = $6::boolean,
                  location_lat = CASE WHEN $5::boolean THEN NULL ELSE location_lat END,
                  location_lng = CASE WHEN $5::boolean THEN NULL ELSE location_lng END,
                  location_address = CASE WHEN $5::boolean THEN NULL ELSE location_address END
@@ -215,21 +215,21 @@ object NeonRepository {
                  ORDER BY abs(extract(epoch FROM occurred_at) * 1000 - $4::bigint)
                  LIMIT 1
                ) RETURNING id""",
-            listOf(note, messageId, rawText, at.toString(), remote.toString()),
+            listOf(note, messageId, rawText, at.toString(), remote.toString(), transfer.toString()),
         ).mapCatching { it.getJSONArray("rows").length() }
 
     /** Todas las notas puestas (en el celular o en la web), para mostrarlas también aquí. */
     suspend fun fetchTxNotes(ctx: Context): Result<List<RemoteNote>> =
         sql(
             ctx,
-            """SELECT message_id, raw_snippet, (extract(epoch FROM occurred_at) * 1000)::bigint AS at_ms, note, remote
-               FROM transactions WHERE note IS NOT NULL OR remote LIMIT 5000""",
+            """SELECT message_id, raw_snippet, (extract(epoch FROM occurred_at) * 1000)::bigint AS at_ms, note, remote, transfer
+               FROM transactions WHERE note IS NOT NULL OR remote OR transfer LIMIT 5000""",
             emptyList(),
         ).mapCatching { obj ->
             val rows = obj.getJSONArray("rows")
             (0 until rows.length()).map { i ->
                 val r = rows.getJSONObject(i)
-                RemoteNote(r.str("message_id"), r.str("raw_snippet") ?: "", r.get("at_ms").toString().toLong(), r.str("note"), r.optBoolean("remote", false))
+                RemoteNote(r.str("message_id"), r.str("raw_snippet") ?: "", r.get("at_ms").toString().toLong(), r.str("note"), r.optBoolean("remote", false), r.optBoolean("transfer", false))
             }
         }
 

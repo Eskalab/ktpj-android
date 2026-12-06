@@ -4,10 +4,10 @@ import android.content.Context
 import kotlin.math.abs
 
 /** Nota de un movimiento tal como está en la base (`transactions.note`). */
-data class RemoteNote(val messageId: String?, val rawText: String, val at: Long, val note: String?, val remote: Boolean = false)
+data class RemoteNote(val messageId: String?, val rawText: String, val at: Long, val note: String?, val remote: Boolean = false, val transfer: Boolean = false)
 
 /**
- * Notas propias de los gastos ("Regalo mamá") y la marca "pago a distancia", compartidas entre el celular y la web.
+ * Notas propias de los gastos ("Regalo mamá") y las marcas "pago a distancia" y "traslado", compartidas entre el celular y la web.
  * Se guardan primero en el celular (al instante, también sin red) y luego se suben a `transactions.note`.
  */
 object TxNotes {
@@ -26,6 +26,13 @@ object TxNotes {
         return push(ctx, captureId)
     }
 
+    /** Marca o desmarca "traslado entre tus cuentas". */
+    suspend fun setTransfer(ctx: Context, captureId: String, transfer: Boolean): Boolean {
+        val cap = CaptureLog.get(ctx, captureId) ?: return false
+        CaptureLog.put(ctx, cap.copy(transfer = transfer, notePending = true))
+        return push(ctx, captureId)
+    }
+
     /** Marca o desmarca "pago a distancia". Marcarlo quita la ubicación: no fue en ningún sitio. */
     suspend fun setRemote(ctx: Context, captureId: String, remote: Boolean): Boolean {
         val cap = CaptureLog.get(ctx, captureId) ?: return false
@@ -36,9 +43,9 @@ object TxNotes {
     private suspend fun push(ctx: Context, id: String): Boolean {
         val cap = CaptureLog.get(ctx, id) ?: return true
         if (!hasRow(cap)) return false
-        val n = NeonRepository.setTxNote(ctx, cap.tx.messageId, cap.tx.rawText, cap.at, cap.note, cap.remote).getOrNull() ?: return false
+        val n = NeonRepository.setTxNote(ctx, cap.tx.messageId, cap.tx.rawText, cap.at, cap.note, cap.remote, cap.transfer).getOrNull() ?: return false
         if (n == 0) return false
-        CaptureLog.get(ctx, id)?.let { cur -> if (cur.note == cap.note && cur.remote == cap.remote) CaptureLog.put(ctx, cur.copy(notePending = false)) }
+        CaptureLog.get(ctx, id)?.let { cur -> if (cur.note == cap.note && cur.remote == cap.remote && cur.transfer == cap.transfer) CaptureLog.put(ctx, cur.copy(notePending = false)) }
         return true
     }
 
@@ -60,8 +67,9 @@ object TxNotes {
                 } else null
             val note = r?.note
             val remote = r?.remote ?: false
-            if (note == c.note && remote == c.remote) null
-            else c.copy(note = note, remote = remote, location = if (remote) null else c.location)
+            val transfer = r?.transfer ?: false
+            if (note == c.note && remote == c.remote && transfer == c.transfer) null
+            else c.copy(note = note, remote = remote, transfer = transfer, location = if (remote) null else c.location)
         }
     }
 }

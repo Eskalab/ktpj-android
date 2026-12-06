@@ -37,6 +37,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import co.eskala.bktpj_notification.ui.components.OutlinePill
 import co.eskala.bktpj_notification.ui.components.SectionCard
 import co.eskala.bktpj_notification.ui.onboarding.ConnectionStatus
@@ -120,6 +122,10 @@ fun SettingsScreen(
             }
         }
 
+        SectionCard("TRASLADOS") {
+            OwnNamesRow()
+        }
+
         SectionCard("UBICACIÓN") {
             LocationSettingRow()
         }
@@ -184,6 +190,61 @@ private fun LinkRow(text: String, onClick: () -> Unit) {
             .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 12.dp),
     )
+}
+
+/**
+ * Tu nombre como sale en los bancos: lo que llega o sale a tu nombre (de Davivienda a Nu, de Nu a tu BBVA…)
+ * es traslado entre tus cuentas y no cuenta como gasto ni ingreso. Al guardarlo se revisa todo el historial.
+ */
+@Composable
+private fun OwnNamesRow() {
+    val c = KtpjTheme.colors
+    val t = KtpjTheme.type
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var value by rememberSaveable { mutableStateOf(co.eskala.bktpj_notification.Prefs.getOwnNames(ctx)) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var draft by rememberSaveable { mutableStateOf(value) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Tu nombre en los bancos", style = t.rowTitle, color = c.fg)
+                if (!editing) Text(value.ifEmpty { "Sin poner: no se detectan traslados" }, style = t.caption, color = c.muted)
+            }
+            Text(
+                if (editing) "Guardar" else "Editar",
+                style = t.captionStrong,
+                color = c.fg,
+                modifier = Modifier
+                    .clip(KtpjShapes.pill)
+                    .clickable(role = Role.Button) {
+                        if (editing) {
+                            value = draft.trim()
+                            co.eskala.bktpj_notification.Prefs.setOwnNames(ctx, value)
+                            scope.launch { co.eskala.bktpj_notification.Transfers.applyAll(ctx) }
+                        } else draft = value
+                        editing = !editing
+                    }
+                    .padding(horizontal = 10.dp, vertical = 12.dp),
+            )
+        }
+        if (editing) {
+            BasicTextField(
+                value = draft,
+                onValueChange = { draft = it.take(200) },
+                singleLine = true,
+                textStyle = t.body.copy(color = c.fg),
+                cursorBrush = SolidColor(c.fg),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Tu nombre en los bancos" }
+                    .border(KtpjDimens.borderField, c.fg, KtpjShapes.row)
+                    .padding(KtpjDimens.cardPadding),
+            )
+            Text("Como sale en Nu (\"Te llegó dinero de …\"). Si hay varias formas, sepáralas con |", style = t.caption, color = c.muted)
+        }
+    }
 }
 
 /** "App de Nu Colombia" + package en Mono, con acción "Editar" (campo en línea). */

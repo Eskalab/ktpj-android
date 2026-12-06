@@ -103,6 +103,7 @@ fun HistoryScreen(
                     }
                 }
             },
+            onSetTransfer = { on -> scope.launch { TxNotes.setTransfer(ctx, cap.id, on) } },
             cap = cap,
             onDismiss = { openId = null },
             isFixed = FixedStore.keyOf(cap) in fixed,

@@ -29,6 +29,8 @@ data class Capture(
     val note: String? = null,
     // Pago a distancia (en línea, PSE, suscripción): sin lugar en el mapa. Se comparte con la web (`transactions.remote`).
     val remote: Boolean = false,
+    // Traslado entre tus propias cuentas: no cuenta como gasto ni ingreso. `transactions.transfer`.
+    val transfer: Boolean = false,
     // Nota o "a distancia" cambió en el celular y falta subirlo (sin red, o la fila aún no está en la base).
     val notePending: Boolean = false,
 ) {
@@ -45,7 +47,7 @@ data class Capture(
                 else -> tx.title.removePrefix("Nu: ").removePrefix("Manual: ")
             }
 
-    val signedAmount: String? get() = Money.signed(tx.amount, tx.type)
+    val signedAmount: String? get() = if (transfer) Money.parse(tx.amount)?.let { "↔ ${Money.format(it)}" } else Money.signed(tx.amount, tx.type)
 
     /** KTP-8: falló solo por falta de red y se sube sola. Cuenta en los totales y no es un error. */
     val pendingUpload: Boolean get() = status == CaptureStatus.ERROR && error == OfflineSync.OFFLINE_MESSAGE
@@ -118,6 +120,7 @@ object CaptureLog {
                 location = readLocation(o),
                 note = o.optStringOrNull("note"),
                 remote = o.optBoolean("remote", false),
+                transfer = o.optBoolean("transfer", false),
                 notePending = o.optBoolean("notePending", false),
             )
         }
@@ -145,6 +148,7 @@ object CaptureLog {
                 put("destinations", c.destinations)
                 put("note", c.note ?: JSONObject.NULL)
                 put("remote", c.remote)
+                put("transfer", c.transfer)
                 put("notePending", c.notePending)
                 c.location?.let { l ->
                     put("location", JSONObject().apply {

@@ -58,7 +58,7 @@ import java.util.Date
 import java.util.Locale
 
 /** Qué es el movimiento, en palabras. */
-internal fun Capture.kindText(): String = when (tx.type) {
+internal fun Capture.kindText(): String = if (transfer) "Traslado entre tus cuentas" else when (tx.type) {
     "abono" -> "Ingreso / abono"
     "desconocido" -> "Aviso (no es un movimiento)"
     else -> "Gasto"
@@ -109,6 +109,8 @@ fun CaptureDetailSheet(
     onSaveNote: ((String?) -> Unit)? = null,
     /** Marcar o desmarcar "pago a distancia". */
     onSetRemote: ((Boolean) -> Unit)? = null,
+    /** Marcar o desmarcar "traslado entre tus cuentas". */
+    onSetTransfer: ((Boolean) -> Unit)? = null,
 ) {
     val c = KtpjTheme.colors
     val t = KtpjTheme.type
@@ -146,6 +148,7 @@ fun CaptureDetailSheet(
                 cap.tx.last4?.takeIf { !cap.accountText().contains(it) }?.let { DetailRow("Terminada en", "*$it") }
                 DetailRow("Origen", cap.sourceText())
                 DetailRow("Estado", cap.statusText())
+                if (cap.transfer) DetailRow("Tipo", "Traslado entre tus cuentas: no cuenta como gasto ni ingreso")
                 if (cap.status == CaptureStatus.OK && Balance.counted(cap)) {
                     DetailRow("Tipo de gasto", if (isFixed) "Fijo (se recuerda por comercio)" else "Variable")
                 }
@@ -169,6 +172,12 @@ fun CaptureDetailSheet(
                     )
                     OutlinePill("Ver en el mapa (OpenStreetMap)", onClick = { open(ctx, osmUrl(loc.lat, loc.lng)) })
                 }
+            }
+            if (onSetTransfer != null && cap.tx.type != "desconocido" && cap.tx.recordTransaction) {
+                OutlinePill(
+                    if (cap.transfer) "↔ No es traslado" else "↔ Es traslado entre mis cuentas",
+                    onClick = { onSetTransfer(!cap.transfer) },
+                )
             }
             // Pagos en línea, PSE, suscripciones: marcarlos quita la ubicación (en el celular sería la de donde estabas).
             if (!cap.remote && onSetRemote != null && cap.tx.type != "desconocido") {
