@@ -147,7 +147,7 @@ fun NewTaskScreen(
                     }
                 }
                 Field("Fecha") {
-                    DueChips(due, { due = it })
+                    DueChips(due, { due = it }, allowPast = initial != null)  // nueva tarea: nada antes de hoy
                 }
                 Field("Épica (opcional)") { EpicField(projects, projectId, { projectId = it }, createProject, initial?.project) }
                 Field("Pomodoros estimados") { PomosField(pomos, { pomos = it }) }
