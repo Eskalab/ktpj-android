@@ -51,6 +51,9 @@ object TxNotes {
 
     /** Sube lo pendiente y trae notas y "a distancia" puestos desde la web. Sin red no hace nada. */
     suspend fun sync(ctx: Context) {
+        // Tu nombre (traslados) pudo cambiar en la web: traerlo y revisar el historial con él.
+        val before = Prefs.getOwnNames(ctx)
+        if (Transfers.refreshOwnNames(ctx) != before) Transfers.applyAll(ctx)
         CaptureLog.load(ctx).filter { it.notePending }.forEach { push(ctx, it.id) }
         val remote = NeonRepository.fetchTxNotes(ctx).getOrNull() ?: return
         merge(CaptureLog.load(ctx), remote).forEach { CaptureLog.put(ctx, it) }

@@ -233,6 +233,21 @@ object NeonRepository {
             }
         }
 
+    /** Ajuste compartido con la web (`spur_settings`), p. ej. "own_names". null si no está puesto. */
+    suspend fun getSetting(ctx: Context, key: String): Result<String?> =
+        sql(ctx, "SELECT value FROM spur_settings WHERE key = $1", listOf(key)).mapCatching { obj ->
+            val rows = obj.getJSONArray("rows")
+            if (rows.length() == 0) null else rows.getJSONObject(0).str("value")
+        }
+
+    suspend fun setSetting(ctx: Context, key: String, value: String): Result<Unit> =
+        sql(
+            ctx,
+            """INSERT INTO spur_settings (key, value, updated_at) VALUES ($1, $2, NOW())
+               ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()""",
+            listOf(key, value),
+        ).map { }
+
     data class ColumnCount(val title: String, val count: Int)
 
     /** Título y tarjetas pendientes (no archivadas ni hechas) de las columnas de Inbox y Hoy (04 Inicio). */

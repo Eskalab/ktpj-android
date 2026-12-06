@@ -12,7 +12,8 @@ import kotlin.math.abs
  *   (el nombre puede venir tapado: "HEC***** DAV**** SAN****** PAZ**").
  * - Davivienda: "Transferencia a (una) llave" que llega a Nu a tu nombre por el mismo valor en ±10 min.
  *
- * Tu nombre se pone en Ajustes › Traslados (no va en el código).
+ * Tu nombre está en la base (`spur_settings`, clave own_names), compartido con la web: se edita en Ajustes
+ * de cualquiera de las dos. El celular guarda una copia (Prefs) para funcionar sin red. No va en el código.
  */
 object Transfers {
     const val PAIR_WINDOW_MS = 10 * 60 * 1000L
@@ -56,6 +57,23 @@ object Transfers {
     fun isDaviviendaToKey(raw: String?) = (raw ?: "").let {
         Regex("transferencia a (una )?llave", RegexOption.IGNORE_CASE).containsMatchIn(it) &&
             !Regex("compra con llave", RegexOption.IGNORE_CASE).containsMatchIn(it)
+    }
+
+    const val OWN_NAMES_KEY = "own_names"
+
+    /** Trae tu nombre de la base (lo pudiste cambiar en la web). Sin red se queda con la copia del celular. */
+    suspend fun refreshOwnNames(ctx: Context): String {
+        NeonRepository.getSetting(ctx, OWN_NAMES_KEY).getOrNull()?.let { Prefs.setOwnNames(ctx, it) }
+        return Prefs.getOwnNames(ctx)
+    }
+
+    /** Guarda tu nombre en la base (y la copia local) y revisa todo el historial del celular. */
+    suspend fun saveOwnNames(ctx: Context, value: String): Boolean {
+        val v = value.split("|").map { it.trim().replace(Regex("\\s+"), " ") }.filter { it.isNotEmpty() }.joinToString(" | ")
+        Prefs.setOwnNames(ctx, v)
+        val ok = NeonRepository.setSetting(ctx, OWN_NAMES_KEY, v).isSuccess
+        applyAll(ctx)
+        return ok
     }
 
     fun ownNames(ctx: Context): List<String> = Prefs.getOwnNames(ctx).split("|").map { it.trim() }.filter { it.isNotEmpty() }

@@ -205,6 +205,13 @@ private fun OwnNamesRow() {
     var value by rememberSaveable { mutableStateOf(co.eskala.bktpj_notification.Prefs.getOwnNames(ctx)) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf(value) }
+    // Es el mismo ajuste de la web: traer el de la base al abrir.
+    if (!androidx.compose.ui.platform.LocalInspectionMode.current) {
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            val fresh = co.eskala.bktpj_notification.Transfers.refreshOwnNames(ctx)
+            if (!editing) value = fresh
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -220,8 +227,10 @@ private fun OwnNamesRow() {
                     .clickable(role = Role.Button) {
                         if (editing) {
                             value = draft.trim()
-                            co.eskala.bktpj_notification.Prefs.setOwnNames(ctx, value)
-                            scope.launch { co.eskala.bktpj_notification.Transfers.applyAll(ctx) }
+                            scope.launch {
+                                val ok = co.eskala.bktpj_notification.Transfers.saveOwnNames(ctx, value)
+                                if (!ok) android.widget.Toast.makeText(ctx, "Guardado en el celular; no se pudo subir a Spur", android.widget.Toast.LENGTH_SHORT).show()
+                            }
                         } else draft = value
                         editing = !editing
                     }
@@ -242,7 +251,7 @@ private fun OwnNamesRow() {
                     .border(KtpjDimens.borderField, c.fg, KtpjShapes.row)
                     .padding(KtpjDimens.cardPadding),
             )
-            Text("Como sale en Nu (\"Te llegó dinero de …\"). Si hay varias formas, sepáralas con |", style = t.caption, color = c.muted)
+            Text("Como sale en Nu (\"Te llegó dinero de …\"). Es el mismo ajuste de la web. Si hay varias formas, sepáralas con |", style = t.caption, color = c.muted)
         }
     }
 }

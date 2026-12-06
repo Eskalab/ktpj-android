@@ -37,7 +37,7 @@ data class Capture(
     /** Lo que se muestra: la nota propia si hay, si no el nombre original. */
     val label: String get() = note?.takeIf { it.isNotBlank() } ?: originalLabel
 
-    /** Nombre original: comercio, o el título sin el prefijo "Nu: ". Fijos y resúmenes van por este. */
+    /** Nombre original: comercio, o el título sin el prefijo "Nu: ". "Fijo" se recuerda por este. */
     val originalLabel: String
         get() = tx.merchant?.takeIf { it.isNotBlank() }
             // Capturas viejas de Nu sin comercio: sacarlo del texto con las reglas fijas.

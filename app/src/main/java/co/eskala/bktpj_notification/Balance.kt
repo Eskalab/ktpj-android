@@ -70,7 +70,8 @@ data class Balance(
             val ok = list.filter(::counted)
             val (inc, out) = ok.partition(::isIncome)
             val (fix, vari) = out.partition { FixedStore.keyOf(it) in fixed }
-            fun top(l: List<Capture>) = l.groupBy { it.originalLabel }
+            // Por lo que ves (tu nota si la pusiste); "Fijo" sigue por el comercio original.
+            fun top(l: List<Capture>) = l.groupBy { it.label }
                 .map { (k, v) -> k to v.sumOf { Money.parse(it.tx.amount) ?: 0.0 } }
                 .sortedByDescending { it.second }
                 .take(5)
