@@ -4,10 +4,10 @@ import android.content.Context
 import kotlin.math.abs
 
 /** Nota de un movimiento tal como está en la base (`transactions.note`). */
-data class RemoteNote(val messageId: String?, val rawText: String, val at: Long, val note: String)
+data class RemoteNote(val messageId: String?, val rawText: String, val at: Long, val note: String?, val remote: Boolean = false)
 
 /**
- * Notas propias de los gastos ("Regalo mamá"): se ven en vez del nombre, en el celular y en la web.
+ * Notas propias de los gastos ("Regalo mamá") y la marca "pago a distancia", compartidas entre el celular y la web.
  * Se guardan primero en el celular (al instante, también sin red) y luego se suben a `transactions.note`.
  */
 object TxNotes {
@@ -26,16 +26,23 @@ object TxNotes {
         return push(ctx, captureId)
     }
 
+    /** Marca o desmarca "pago a distancia". Marcarlo quita la ubicación: no fue en ningún sitio. */
+    suspend fun setRemote(ctx: Context, captureId: String, remote: Boolean): Boolean {
+        val cap = CaptureLog.get(ctx, captureId) ?: return false
+        CaptureLog.put(ctx, cap.copy(remote = remote, location = if (remote) null else cap.location, notePending = true))
+        return push(ctx, captureId)
+    }
+
     private suspend fun push(ctx: Context, id: String): Boolean {
         val cap = CaptureLog.get(ctx, id) ?: return true
         if (!hasRow(cap)) return false
-        val n = NeonRepository.setTxNote(ctx, cap.tx.messageId, cap.tx.rawText, cap.at, cap.note).getOrNull() ?: return false
+        val n = NeonRepository.setTxNote(ctx, cap.tx.messageId, cap.tx.rawText, cap.at, cap.note, cap.remote).getOrNull() ?: return false
         if (n == 0) return false
-        CaptureLog.get(ctx, id)?.let { cur -> if (cur.note == cap.note) CaptureLog.put(ctx, cur.copy(notePending = false)) }
+        CaptureLog.get(ctx, id)?.let { cur -> if (cur.note == cap.note && cur.remote == cap.remote) CaptureLog.put(ctx, cur.copy(notePending = false)) }
         return true
     }
 
-    /** Sube las notas pendientes y trae las puestas desde la web. Sin red no hace nada. */
+    /** Sube lo pendiente y trae notas y "a distancia" puestos desde la web. Sin red no hace nada. */
     suspend fun sync(ctx: Context) {
         CaptureLog.load(ctx).filter { it.notePending }.forEach { push(ctx, it.id) }
         val remote = NeonRepository.fetchTxNotes(ctx).getOrNull() ?: return
@@ -51,7 +58,10 @@ object TxNotes {
                 ?: if (c.tx.messageId == null) {
                     remote.filter { it.rawText == c.tx.rawText && abs(it.at - c.at) < DAY_MS }.minByOrNull { abs(it.at - c.at) }
                 } else null
-            if (r?.note == c.note) null else c.copy(note = r?.note)
+            val note = r?.note
+            val remote = r?.remote ?: false
+            if (note == c.note && remote == c.remote) null
+            else c.copy(note = note, remote = remote, location = if (remote) null else c.location)
         }
     }
 }

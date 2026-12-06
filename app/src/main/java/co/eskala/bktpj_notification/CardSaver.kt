@@ -57,7 +57,8 @@ object CardSaver {
             location = loc,
             // Reintento: conservar la nota que ya tenía.
             note = CaptureLog.get(ctx, captureId)?.note,
-            notePending = CaptureLog.get(ctx, captureId)?.let { it.notePending || it.note != null } ?: false,
+            remote = CaptureLog.get(ctx, captureId)?.remote ?: false,
+            notePending = CaptureLog.get(ctx, captureId)?.let { it.notePending || it.note != null || it.remote } ?: false,
         )
         CaptureLog.put(ctx, capture)
 

@@ -95,6 +95,14 @@ fun HistoryScreen(
                     }
                 }
             },
+            onSetRemote = { remote ->
+                scope.launch {
+                    val synced = TxNotes.setRemote(ctx, cap.id, remote)
+                    if (!synced && TxNotes.hasRow(cap)) {
+                        android.widget.Toast.makeText(ctx, "Guardado en el celular; se sube a Spur con conexión", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
             cap = cap,
             onDismiss = { openId = null },
             isFixed = FixedStore.keyOf(cap) in fixed,
@@ -211,7 +219,8 @@ private fun HistoryRow(cap: Capture, onOpen: () -> Unit, retrying: Boolean, onRe
                 RetryPill(onRetry, retrying, onAccentBackground = false)
             }
         }
-        cap.location?.let { LocationLine(it) }
+        if (cap.remote) Text("🌐 A distancia", style = t.caption, color = c.muted)
+        else cap.location?.let { LocationLine(it) }
     }
 }
 

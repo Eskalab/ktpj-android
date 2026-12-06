@@ -27,7 +27,9 @@ data class Capture(
     val location: TxLocation? = null,
     // Nota propia ("Regalo mamá"): se muestra en vez del nombre; se comparte con la web por `transactions.note`.
     val note: String? = null,
-    // La nota cambió en el celular y falta subirla (sin red, o la fila aún no está en la base).
+    // Pago a distancia (en línea, PSE, suscripción): sin lugar en el mapa. Se comparte con la web (`transactions.remote`).
+    val remote: Boolean = false,
+    // Nota o "a distancia" cambió en el celular y falta subirlo (sin red, o la fila aún no está en la base).
     val notePending: Boolean = false,
 ) {
     /** Lo que se muestra: la nota propia si hay, si no el nombre original. */
@@ -115,6 +117,7 @@ object CaptureLog {
                 destinations = o.optString("destinations", "Inbox"),
                 location = readLocation(o),
                 note = o.optStringOrNull("note"),
+                remote = o.optBoolean("remote", false),
                 notePending = o.optBoolean("notePending", false),
             )
         }
@@ -141,6 +144,7 @@ object CaptureLog {
                 put("error", c.error ?: JSONObject.NULL)
                 put("destinations", c.destinations)
                 put("note", c.note ?: JSONObject.NULL)
+                put("remote", c.remote)
                 put("notePending", c.notePending)
                 c.location?.let { l ->
                     put("location", JSONObject().apply {

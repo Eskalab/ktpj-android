@@ -65,4 +65,17 @@ class TxNotesTest {
     @Test fun sinCambiosNoDevuelveNada() {
         assertTrue(TxNotes.merge(listOf(cap("a", "nu_a", note = "X")), listOf(RemoteNote("nu_a", "", 0, "X"))).isEmpty())
     }
+
+    @Test fun aDistanciaDesdeLaWebQuitaLaUbicacionLocal() {
+        val c = cap("a", "nu_a").copy(location = TxLocation(4.9, -74.0, 10f, null, 0L))
+        val out = TxNotes.merge(listOf(c), listOf(RemoteNote("nu_a", "", 0, null, remote = true))).single()
+        assertTrue(out.remote)
+        assertNull(out.location)
+        assertNull(out.note)
+    }
+
+    @Test fun desmarcadaEnLaWeb() {
+        val c = cap("a", "nu_a").copy(remote = true)
+        assertTrue(!TxNotes.merge(listOf(c), emptyList()).single().remote)
+    }
 }

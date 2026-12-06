@@ -107,6 +107,8 @@ fun CaptureDetailSheet(
     onRetry: (() -> Unit)? = null,
     /** Guardar la nota propia (null = quitarla). */
     onSaveNote: ((String?) -> Unit)? = null,
+    /** Marcar o desmarcar "pago a distancia". */
+    onSetRemote: ((Boolean) -> Unit)? = null,
 ) {
     val c = KtpjTheme.colors
     val t = KtpjTheme.type
@@ -149,7 +151,13 @@ fun CaptureDetailSheet(
                 }
             }
 
-            cap.location?.let { loc ->
+            if (cap.remote) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("UBICACIÓN", style = t.overline, color = c.muted)
+                    Text("🌐 Pago a distancia: no tiene lugar en el mapa", style = t.body, color = c.fg)
+                    onSetRemote?.let { f -> OutlinePill("No fue a distancia", onClick = { f(false) }) }
+                }
+            } else cap.location?.let { loc ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("UBICACIÓN", style = t.overline, color = c.muted)
                     loc.address?.let { Text(it, style = t.body, color = c.fg) }
@@ -161,6 +169,13 @@ fun CaptureDetailSheet(
                     )
                     OutlinePill("Ver en el mapa (OpenStreetMap)", onClick = { open(ctx, osmUrl(loc.lat, loc.lng)) })
                 }
+            }
+            // Pagos en línea, PSE, suscripciones: marcarlos quita la ubicación (en el celular sería la de donde estabas).
+            if (!cap.remote && onSetRemote != null && cap.tx.type != "desconocido") {
+                OutlinePill(
+                    if (cap.location == null) "🌐 Fue un pago a distancia" else "🌐 Fue a distancia (quitar ubicación)",
+                    onClick = { onSetRemote(true) },
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
