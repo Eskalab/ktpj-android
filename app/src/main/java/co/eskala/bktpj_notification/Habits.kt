@@ -245,8 +245,12 @@ object Habits {
 
     /** Marca [day] (hoy por defecto). Se ve al instante; si falla, se revierte. */
     suspend fun check(ctx: Context, id: String, amount: Int?, day: String = HabitDates.today()): Result<Unit> {
+        val wasDone = _habits.value.firstOrNull { it.id == id }?.doneOn(day) == true
         local(ctx, OutboxOp.CheckHabit(id, day, amount))
-        if (day == HabitDates.today()) NotificationManagerCompat.from(ctx).cancel(notifId(id))
+        if (day == HabitDates.today()) {
+            NotificationManagerCompat.from(ctx).cancel(notifId(id))
+            if (!wasDone) Progress.onHabitDone(ctx)   // suma al instante en "Tu progreso"
+        }
         return Result.success(Unit)
     }
 
@@ -274,9 +278,16 @@ object Habits {
     private fun show(ctx: Context, h: Habit) {
         ctx.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL_ID, "Hábitos", NotificationManager.IMPORTANCE_HIGH))
-        val streak = h.streak()
-        val text = if (streak > 0) "Llevas 🔥 $streak día${if (streak == 1) "" else "s"}. No la rompas hoy."
-        else "Hoy es buen día para empezar la racha."
+        // Sin rachas que se rompan: lo acumulado solo sube. Si llevas días sin hacerlo, basta la versión mínima.
+        val times = h.checks.size
+        val last = h.checks.keys.maxOrNull()
+        val lapsed = last != null && last < HabitDates.daysAgo(2)
+        val min = h.unit?.takeIf { h.goal != null && h.goal > 1 && it.isNotBlank() }?.let { "1 $it" }
+        val text = when {
+            lapsed -> "Retoma con lo mínimo${min?.let { ": $it" } ?: ""}. Cuenta igual."
+            times > 0 -> "Llevas $times vez${if (times == 1) "" else "es"}. ¿Una más hoy?"
+            else -> "La primera es la que más cuesta."
+        }
         val notif = NotificationCompat.Builder(ctx, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFF137A3A.toInt())
@@ -300,6 +311,20 @@ object Habits {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
             )
+            .apply {
+                // Versión mínima: 1 página en vez de 10. Cuenta como hecho.
+                if (min != null) addAction(
+                    0, "Solo $min",
+                    PendingIntent.getBroadcast(
+                        ctx, "habit_min:${h.id}".hashCode(),
+                        Intent(ctx, ActionReceiver::class.java)
+                            .setAction(ActionReceiver.ACTION_HABIT_DONE)
+                            .putExtra(ActionReceiver.EXTRA_TASK_ID, h.id)
+                            .putExtra(ActionReceiver.EXTRA_AMOUNT, 1),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    )
+                )
+            }
             .setAutoCancel(true)
             .build()
         if (Build.VERSION.SDK_INT >= 33 &&

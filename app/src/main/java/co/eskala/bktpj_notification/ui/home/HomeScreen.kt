@@ -86,6 +86,16 @@ fun HomeScreen(
     habits: List<co.eskala.bktpj_notification.Habit> = emptyList(),
     onOpenHabit: (co.eskala.bktpj_notification.Habit) -> Unit = {},
     onStartHabit: (co.eskala.bktpj_notification.Habit) -> Unit = {},
+    // Rama motivacion: una sola cosa ("Ahora"), pagos que cumplen tareas y progreso acumulado.
+    now: SpurTask? = null,
+    nowPosition: Int = 1,
+    nowTotal: Int = 0,
+    onNowStart: () -> Unit = {},
+    onNowOther: () -> Unit = {},
+    progress: co.eskala.bktpj_notification.ProgressStats? = null,
+    pagos: List<co.eskala.bktpj_notification.PagoTarea.Suggestion> = emptyList(),
+    onPagoYes: (co.eskala.bktpj_notification.PagoTarea.Suggestion) -> Unit = {},
+    onPagoNo: (co.eskala.bktpj_notification.PagoTarea.Suggestion) -> Unit = {},
 ) {
     val c = KtpjTheme.colors
     val t = KtpjTheme.type
@@ -110,6 +120,13 @@ fun HomeScreen(
             StateHint(state, onFixState)
         }
         summaryBanner?.let { kind -> SummaryBanner(kind, onOpen = { onOpenSummary(kind) }) }
+
+        NowCard(
+            task = now, position = nowPosition, total = nowTotal,
+            onStart = onNowStart, onDone = { now?.let(onTaskDone) }, onOther = onNowOther,
+            busy = now != null && now.id in completingTasks,
+        )
+        pagos.forEach { p -> PagoSuggestionCard(p, onYes = { onPagoYes(p) }, onNo = { onPagoNo(p) }) }
 
         Shortcuts(shortcuts, runningShortcuts, onRunShortcut, onEditShortcut, onAddShortcut)
 
@@ -148,15 +165,8 @@ fun HomeScreen(
             }
         }
 
-        // Solo las del día en curso, ★ primero; el resto queda en la pestaña Tareas.
-        val todayTasks = tasks.filter { it.due != null && isToday(it.due) }.sortedByDescending { it.priority }
-        if (todayTasks.isNotEmpty()) {
-            Section("TAREAS DE HOY", action = "Ver todas", onAction = onOpenTasks) {
-                todayTasks.forEach { task ->
-                    TaskRow(task, busy = task.id in completingTasks, onDone = { onTaskDone(task) }, onTogglePriority = { onTaskPriority(task) }, onEdit = { onTaskEdit(task) }, onToggleStarted = { onTaskStarted(task) }, onOpenEpic = onOpenEpic)
-                }
-            }
-        }
+        // La lista de tareas de hoy ya no va aquí: "Ahora" muestra una sola. El resto, en la pestaña Tareas.
+        progress?.let { ProgressCard(it) }
 
         Section("ÚLTIMAS CAPTURAS", action = if (captures.isNotEmpty()) "Ver gastos" else null, onAction = onOpenGastos) {
             val recent = captures.take(2)

@@ -37,6 +37,7 @@ class TableroActivity : ComponentActivity() {
         DailySummary.arm(this)
         handleOpenSummary(intent)
         handleOpenPomodoro(intent)
+        handleMomento(intent)
         hasListenerAccess = NotificationAccess.isGranted(this)
         theme = ThemeMode.fromKey(Prefs.getTheme(this))
         applySystemBars()
@@ -72,6 +73,17 @@ class TableroActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handleOpenSummary(intent)
         handleOpenPomodoro(intent)
+        handleMomento(intent)
+    }
+
+    /** Se tocó un aviso de los momentos del día (o su "▶ Empezar"). */
+    private fun handleMomento(intent: Intent?) {
+        if (intent?.getBooleanExtra(Momentos.EXTRA_TAP, false) != true) return
+        Momentos.acted(this)
+        Momentos.cancel(this)
+        intent.getStringExtra(Momentos.EXTRA_START)?.let { Momentos.startRequest.value = it }
+        intent.removeExtra(Momentos.EXTRA_TAP)
+        intent.removeExtra(Momentos.EXTRA_START)
     }
 
     private fun handleOpenSummary(intent: Intent?) {

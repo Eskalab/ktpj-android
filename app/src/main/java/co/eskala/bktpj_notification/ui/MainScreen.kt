@@ -137,6 +137,11 @@ fun MainScreen(
     // Tareas de Claude (/spur): se leen al abrir; el worker las revisa cada ~15 min en segundo plano.
     LaunchedEffect(Unit) { SpurTasks.sync(ctx) }
     val tasks by SpurTasks.tasks.collectAsState()
+    // Rama motivacion: progreso acumulado, pagos que cumplen tareas y "Ahora" (una sola cosa).
+    val progress by co.eskala.bktpj_notification.Progress.stats.collectAsState()
+    LaunchedEffect(Unit) { co.eskala.bktpj_notification.Progress.restore(ctx) }
+    val pagos by co.eskala.bktpj_notification.PagoTarea.suggestions.collectAsState()
+    var nowSkipped by remember { mutableStateOf(listOf<String>()) }
     // Hábitos: se leen junto con las tareas; sin los de épicas en pausa.
     val habits by co.eskala.bktpj_notification.Habits.habits.collectAsState()
     val habitsError by co.eskala.bktpj_notification.Habits.error.collectAsState()
@@ -149,6 +154,9 @@ fun MainScreen(
     var habitDoneAsk by remember { mutableStateOf<co.eskala.bktpj_notification.Habit?>(null) }
     // Día a día (Inicio, Tareas, resumen): sin las tareas de épicas en pausa.
     val activeTasks = tasks.filter { it.active }
+    val todayIso = co.eskala.bktpj_notification.HabitDates.today()
+    val nowRanked = remember(activeTasks, todayIso) { co.eskala.bktpj_notification.NextStep.rank(activeTasks, todayIso) }
+    val nowTask = co.eskala.bktpj_notification.NextStep.pick(activeTasks, todayIso, nowSkipped)
     val doneToday by SpurTasks.doneToday.collectAsState()
     val completingTasks = remember { mutableStateListOf<String>() }
     var refreshingTasks by remember { mutableStateOf(false) }
@@ -239,6 +247,14 @@ fun MainScreen(
         }
     }
 
+    /** ▶ de "Ahora" o de un aviso: si ya está en curso, abre su pomodoro; si no, la empieza. */
+    fun startNow(task: SpurTask) {
+        co.eskala.bktpj_notification.Momentos.acted(ctx)
+        if (task.started && Pomodoro.load(ctx) != null) overlay = Overlay.POMODORO
+        else if (task.started) { Pomodoro.begin(ctx, task); overlay = Overlay.POMODORO }
+        else toggleStarted(task)
+    }
+
     fun completeTask(task: SpurTask) {
         if (task.id in completingTasks) return
         completingTasks += task.id
@@ -247,8 +263,24 @@ fun MainScreen(
             completingTasks -= task.id
             if (r.isSuccess) Pomodoro.stop(ctx, task.id)
             if (r.isFailure) Toast.makeText(ctx, "No se pudo marcar: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
-            else followUpOf = task
+            else {
+                // Premio inmediato (y no siempre igual): el cerebro disperso no espera "algún día".
+                Toast.makeText(ctx, co.eskala.bktpj_notification.Progress.onTaskDone(ctx), Toast.LENGTH_LONG).show()
+                co.eskala.bktpj_notification.Momentos.acted(ctx)
+                co.eskala.bktpj_notification.PagoTarea.forget(task.id)
+                followUpOf = task
+            }
         }
+    }
+
+    // "▶ Empezar" desde un aviso de los momentos del día.
+    val momentStart by co.eskala.bktpj_notification.Momentos.startRequest.collectAsState()
+    LaunchedEffect(momentStart, tasks) {
+        val id = momentStart ?: return@LaunchedEffect
+        val task = tasks.firstOrNull { it.id == id } ?: return@LaunchedEffect
+        co.eskala.bktpj_notification.Momentos.startRequest.value = null
+        tab = Tab.INICIO
+        startNow(task)
     }
 
     fun createFollowUp(title: String, priority: Boolean, due: String?, projectId: String?) {
@@ -275,7 +307,7 @@ fun MainScreen(
             completingTasks -= task.id
             when {
                 r.isFailure -> Toast.makeText(ctx, "No se pudo cambiar: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
-                !task.priority -> Toast.makeText(ctx, "★ Prioritaria: el día de su fecha te la recuerdo cada hora", Toast.LENGTH_SHORT).show()
+                !task.priority -> Toast.makeText(ctx, "★ Prioritaria: va primero en Ahora y en los avisos del día", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -734,6 +766,19 @@ fun MainScreen(
                     habits = activeHabits,
                     onOpenHabit = { habitId = it.id; overlay = Overlay.HABIT },
                     onStartHabit = ::startHabit,
+                    now = nowTask,
+                    nowPosition = nowRanked.indexOfFirst { it.id == nowTask?.id } + 1,
+                    nowTotal = nowRanked.size,
+                    onNowStart = { nowTask?.let(::startNow) },
+                    onNowOther = {
+                        val id = nowTask?.id
+                        // Al pasar por todas, vuelve a empezar.
+                        nowSkipped = if (id == null || nowSkipped.size + 1 >= nowRanked.size) emptyList() else nowSkipped + id
+                    },
+                    progress = progress,
+                    pagos = pagos,
+                    onPagoYes = { completeTask(it.task) },
+                    onPagoNo = { co.eskala.bktpj_notification.PagoTarea.dismiss(ctx, it.task.id, it.payment.id) },
                 )
 
                 Tab.TAREAS -> TasksScreen(

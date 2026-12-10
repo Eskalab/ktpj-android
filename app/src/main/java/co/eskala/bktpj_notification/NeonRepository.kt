@@ -702,4 +702,51 @@ object NeonRepository {
     /** Dejar el hábito: se archiva (sus checks quedan en la base). */
     suspend fun archiveHabit(ctx: Context, id: String): Result<Unit> =
         sql(ctx, "UPDATE cards SET archived = true WHERE id = $1 AND source_type = 'spur'", listOf(id)).map { }
+
+    // ── Rama motivacion: progreso acumulado y pagos recientes ──
+
+    /** Por día local ([tz], ej. America/Bogota): tareas de Spur hechas y hábitos marcados. Todo el historial. */
+    suspend fun fetchProgressDays(ctx: Context, tz: String): Result<ProgressStats> =
+        sql(
+            ctx,
+            """SELECT d, sum(t)::int AS t, sum(h)::int AS h FROM (
+                 SELECT to_char((COALESCE(c.done_at, c.created_at) AT TIME ZONE 'UTC') AT TIME ZONE $1, 'YYYY-MM-DD') AS d, 1 AS t, 0 AS h
+                   FROM cards c WHERE c.source_type IN ('claude', 'spur') AND c.done
+                 UNION ALL
+                 SELECT to_char(hc.day, 'YYYY-MM-DD'), 0, 1 FROM habit_checks hc
+               ) x GROUP BY d""",
+            listOf(tz),
+        ).mapCatching { obj ->
+            val rows = obj.getJSONArray("rows")
+            ProgressStats((0 until rows.length()).associate { i ->
+                val r = rows.getJSONObject(i)
+                r.getString("d") to DayCount(r.get("t").toString().toInt(), r.get("h").toString().toInt())
+            })
+        }
+
+    /** Un pago reciente (cargo) para ver si cumple una tarea. */
+    data class RecentPayment(val id: String, val merchant: String, val note: String?, val amount: Double, val day: String) {
+        val label: String get() = note?.takeIf { it.isNotBlank() } ?: merchant
+        /** Lo que se compara con la tarea: comercio original y tu nota. */
+        val matchText: String get() = listOfNotNull(merchant, note).joinToString(" ")
+    }
+
+    /** Cargos de los últimos [days] días con comercio (cualquier banco), del más nuevo al más viejo. */
+    suspend fun fetchRecentPayments(ctx: Context, days: Int, tz: String): Result<List<RecentPayment>> =
+        sql(
+            ctx,
+            """SELECT id, merchant, note, amount::float8 AS amount,
+                      to_char((occurred_at AT TIME ZONE 'UTC') AT TIME ZONE $2, 'YYYY-MM-DD') AS day
+               FROM transactions
+               WHERE occurred_at > now() - make_interval(days => $1::int)
+                 AND merchant IS NOT NULL AND amount > 0 AND spur_kind(raw_snippet, merchant, transfer) = 'cargo'
+               ORDER BY occurred_at DESC LIMIT 300""",
+            listOf(days.toString(), tz),
+        ).mapCatching { obj ->
+            val rows = obj.getJSONArray("rows")
+            (0 until rows.length()).map { i ->
+                val r = rows.getJSONObject(i)
+                RecentPayment(r.getString("id"), r.getString("merchant"), r.optString("note").takeIf { !r.isNull("note") && it.isNotBlank() }, r.get("amount").toString().toDouble(), r.getString("day"))
+            }
+        }
 }

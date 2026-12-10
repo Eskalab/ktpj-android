@@ -20,7 +20,7 @@ data class SpurTask(
     val title: String,
     val description: String?,
     val due: String?,
-    val priority: Boolean = false,   // ★ prioritaria: recordatorio cada hora hasta completarla
+    val priority: Boolean = false,   // ★ prioritaria: va primero en "Ahora" y en los momentos del día
     val app: String? = null,         // paquete de la app que abre la tarea (etiqueta "app:<paquete>")
     val project: TaskProject? = null, // épica (Project de KTPJ), opcional
     val key: String? = null,          // ID tipo Jira: LAV-3, o SP-12 sin épica
@@ -55,8 +55,8 @@ data class EpicCard(
 
 /**
  * Tareas pendientes de Claude: se leen de Neon al abrir la app y cada ~15 min en segundo plano.
- * Se avisa con una notificación por cada tarea nueva, y las prioritarias (★) se recuerdan
- * cada hora (de 6:00 a.m. a 8:00 p.m.) hasta que se completan.
+ * Se avisa con una notificación por cada tarea nueva. Ya no hay recordatorio cada hora (se volvía ruido):
+ * en su lugar, 3 momentos al día con una sola tarea ([Momentos]); las ★ van primero.
  */
 object SpurTasks {
 
@@ -64,22 +64,6 @@ object SpurTasks {
     private const val SEEN_FILE = "spur_tasks"
     private const val SEEN_KEY = "seen_ids"
     private const val REMIND_PREFIX = "remind_"
-    // El worker corre cada ~15 min: con 55 min el recordatorio sale cada hora, no cada hora y cuarto.
-    private const val REMIND_EVERY_MS = 55 * 60 * 1000L
-    // Franja de recordatorios (hora del teléfono): de 6:00 a.m. a 8:00 p.m.; de noche no se insiste.
-    private const val REMIND_FROM_HOUR = 6
-    private const val REMIND_UNTIL_HOUR = 20
-
-    /** ★ con fecha de hoy o ya vencida. Sin fecha o con fecha futura: no insiste. */
-    private fun remindsToday(task: SpurTask): Boolean =
-        task.due != null && (co.eskala.bktpj_notification.ui.components.isToday(task.due) ||
-            co.eskala.bktpj_notification.ui.components.isOverdue(task.due))
-
-    private fun inReminderHours(): Boolean {
-        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        return h in REMIND_FROM_HOUR until REMIND_UNTIL_HOUR
-    }
-
     private val _tasks = MutableStateFlow<List<SpurTask>>(emptyList())
     val tasks: StateFlow<List<SpurTask>> = _tasks.asStateFlow()
 
@@ -166,15 +150,9 @@ object SpurTasks {
             val now = System.currentTimeMillis()
             val edit = sp.edit()
             list.forEach { task ->
-                val last = sp.getLong(REMIND_PREFIX + task.id, 0L)
                 when {
                     task.id !in seen -> {
                         SpurNotifications.showTask(ctx, task, reminder = false)
-                        edit.putLong(REMIND_PREFIX + task.id, now)
-                    }
-                    // Recordatorio cada hora solo para ★ de hoy (o atrasadas): las de días siguientes esperan su día.
-                    task.priority && task.active && remindsToday(task) && now - last >= REMIND_EVERY_MS && inReminderHours() -> {
-                        SpurNotifications.showTask(ctx, task, reminder = true)
                         edit.putLong(REMIND_PREFIX + task.id, now)
                     }
                 }
@@ -184,6 +162,11 @@ object SpurTasks {
             sp.all.keys.filter { it.startsWith(REMIND_PREFIX) && it.removePrefix(REMIND_PREFIX) !in pending }
                 .forEach { edit.remove(it) }
             edit.putStringSet(SEEN_KEY, pending).apply()
+            // Rama motivacion: progreso acumulado, pagos que cumplen tareas y los 3 momentos del día
+            // (reemplazan el recordatorio de cada hora de las ★).
+            Progress.refresh(ctx)
+            runCatching { PagoTarea.refresh(ctx, _tasks.value) }
+            Momentos.tick(ctx, _tasks.value)
         }
         return r
     }

@@ -64,6 +64,8 @@ object CardSaver {
         CaptureLog.put(ctx, capture)
         // Traslado entre tus cuentas (tu nombre en Ajustes): no cuenta como gasto ni ingreso.
         Transfers.apply(ctx, capture)
+        // ¿Este pago cumple una tarea pendiente? Se pregunta, nunca se cierra sola.
+        PagoTarea.onCapture(ctx, capture)
 
         // Sin red: queda en la cola de capturas y se sube sola; el error solo se avisa si ya no se reintentará.
         val outcome = when {

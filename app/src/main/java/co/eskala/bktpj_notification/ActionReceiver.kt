@@ -19,6 +19,8 @@ class ActionReceiver : BroadcastReceiver() {
         const val ACTION_DISMISS = "co.eskala.bktpj_notification.ACTION_DISMISS"
         const val ACTION_TASK_DONE = "co.eskala.bktpj_notification.ACTION_TASK_DONE"
         const val ACTION_HABIT_DONE = "co.eskala.bktpj_notification.ACTION_HABIT_DONE"
+        const val ACTION_MOMENT_OTHER = "co.eskala.bktpj_notification.ACTION_MOMENT_OTHER"
+        const val ACTION_PAGO_NO = "co.eskala.bktpj_notification.ACTION_PAGO_NO"
         const val EXTRA_TASK_ID = "extra_task_id"
         const val EXTRA_TITLE     = "extra_title"
         const val EXTRA_AMOUNT    = "extra_amount"
@@ -34,6 +36,17 @@ class ActionReceiver : BroadcastReceiver() {
             ACTION_RETRY -> return retry(context, intent)
             ACTION_TASK_DONE -> return taskDone(context, intent)
             ACTION_HABIT_DONE -> return habitDone(context, intent)
+            ACTION_MOMENT_OTHER -> {
+                Momentos.another(context, intent.getStringExtra(EXTRA_TASK_ID))
+                return
+            }
+            ACTION_PAGO_NO -> {
+                cancel(context, intent)
+                val task = intent.getStringExtra(EXTRA_TASK_ID)
+                val pay = intent.getStringExtra(EXTRA_CAPTURE_ID)
+                if (task != null && pay != null) PagoTarea.dismiss(context, task, pay)
+                return
+            }
             ACTION_DISMISS -> {
                 // Solo cierra la notificación: la captura sigue en el historial para reintentar después.
                 cancel(context, intent)
@@ -95,12 +108,16 @@ class ActionReceiver : BroadcastReceiver() {
 
     private fun taskDone(context: Context, intent: Intent) {
         val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: return
+        cancel(context, intent)   // aviso de un momento o de un pago (el de la tarea lo cierra markDone)
+        Momentos.acted(context)
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val r = SpurTasks.markDone(context, taskId)
+                val cheer = if (r.isSuccess) Progress.onTaskDone(context) else null
+                PagoTarea.forget(taskId)
                 withContext(Dispatchers.Main) {
-                    val msg = if (r.isSuccess) "Tarea completada" else "No se pudo completar: ${r.exceptionOrNull()?.message}"
+                    val msg = cheer ?: "No se pudo completar: ${r.exceptionOrNull()?.message}"
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
             } finally {

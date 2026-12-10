@@ -238,7 +238,8 @@ fun TasksScreen(
         section("HOY", today, openToday, { openToday = !openToday },
             emptyText = if (tasks.isNotEmpty() || doneToday.isNotEmpty()) "Nada pendiente para hoy." else null)
         section(
-            "ANTERIORES", overdue, openOverdue, { openOverdue = !openOverdue }, accent = true, reschedulable = true,
+            // Sin rojo: una pila en rojo es un tropiezo cada vez que abres la app. Siguen aquí, tranquilas.
+            "DE ANTES", overdue, openOverdue, { openOverdue = !openOverdue }, accent = false, reschedulable = true,
             action = if (openOverdue && overdue.size >= 2) {
                 { SmallChip("Todas a hoy", "Pasar todas las anteriores a hoy", enabled = moving.isEmpty()) { reschedule(overdue, quickDueDate(QuickDue.HOY, LocalDate.now())) } }
             } else null,
