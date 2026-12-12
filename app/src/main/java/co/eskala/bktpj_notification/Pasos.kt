@@ -58,6 +58,23 @@ object Pasos {
         return join(detail, pasos.mapIndexed { i, p -> if (i == index) p.copy(done = !p.done) else p })
     }
 
+    /** Cambia el texto del paso [index]. */
+    fun rename(description: String?, index: Int, text: String): String? {
+        val (detail, pasos) = split(description)
+        if (index !in pasos.indices || text.isBlank()) return description
+        return join(detail, pasos.mapIndexed { i, p -> if (i == index) p.copy(text = text.trim().take(80)) else p })
+    }
+
+    /** Agrega [paso] justo después del [index] (ej. "no me alcanzó": un paso más para seguir). */
+    fun insertAfter(description: String?, index: Int, paso: Paso): String? {
+        val (detail, pasos) = split(description)
+        val at = (index + 1).coerceIn(0, pasos.size)
+        return join(detail, pasos.take(at) + paso + pasos.drop(at))
+    }
+
+    /** Posición del siguiente paso pendiente, o -1. */
+    fun nextIndex(description: String?): Int = of(description).indexOfFirst { !it.done }
+
     /** Marca el siguiente paso pendiente como hecho. */
     fun checkNext(description: String?): String? {
         val i = of(description).indexOfFirst { !it.done }

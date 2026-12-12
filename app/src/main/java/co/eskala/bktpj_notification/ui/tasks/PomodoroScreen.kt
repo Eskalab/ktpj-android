@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +73,8 @@ fun PomodoroScreen(
     onTaskDone: () -> Unit,
     task: co.eskala.bktpj_notification.SpurTask? = null,
     onStepDone: () -> Unit = {},
+    onRenameStep: (String) -> Unit = {},
+    onAddStep: (String) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val t = KtpjTheme.type
@@ -107,45 +110,59 @@ fun PomodoroScreen(
             TextAction("Cerrar pomodoro", soft) { Pomodoro.stop(ctx); onBack() }
         }
 
-        Spacer(Modifier.height(20.dp))
-        state.taskKey?.let { Text(it, style = t.mono, color = soft) }
-        Text(
-            state.taskTitle,
-            style = t.zoneTitle,
-            color = white,
-            textAlign = TextAlign.Center,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp).semantics { heading() },
-        )
-
-        // Paso actual con su tiempo: corre dentro del pomodoro (el reloj grande es uno para todas las tareas).
+        Spacer(Modifier.height(16.dp))
+        // Arriba la subtarea (lo que haces AHORA, con su tiempo); debajo, la tarea general.
         val step = task?.let { co.eskala.bktpj_notification.Pasos.next(it.description) }
         if (step != null) {
             val budget = co.eskala.bktpj_notification.Pasos.minutes(step.text)
             val tick = if (state.running) now else System.currentTimeMillis()
             val spent = if (state.stepSince > 0) (tick - state.stepSince).coerceAtLeast(0) else 0L
             val over = budget != null && spent > budget * 60_000L
+            var editing by remember { mutableStateOf(false) }
+            var adding by remember { mutableStateOf(false) }
             Column(
-                Modifier.fillMaxWidth().padding(top = 14.dp).clip(KtpjShapes.row).background(white.copy(alpha = 0.12f)).padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.fillMaxWidth().clip(KtpjShapes.notification).background(white).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("PASO ${co.eskala.bktpj_notification.Pasos.progress(task.description)}", style = t.captionStrong, color = soft)
-                Text(step.text, style = t.rowTitle, color = white)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("SUBTAREA ${co.eskala.bktpj_notification.Pasos.progress(task.description)}", style = t.captionStrong, color = bg, modifier = Modifier.weight(1f))
+                    Text("✎ Cambiar", style = t.captionStrong, color = bg,
+                        modifier = Modifier.clip(KtpjShapes.pill).clickable(role = Role.Button) { editing = true }.padding(6.dp))
+                }
+                Text(step.text.replace(Regex("""\s*·\s*\d+\s*min\s*$"""), ""), style = t.zoneTitle, color = Color(0xFF1A1A1A))
                 Text(
-                    (budget?.let { "⏱ $it min · " } ?: "") + "llevas ${Pomodoro.format(spent)}" +
-                        if (over) " · se pasó: ¿lo terminas o lo partes?" else "",
-                    style = t.caption, color = soft,
+                    (budget?.let { "⏱ $it min · " } ?: "") + "llevas ${Pomodoro.format(spent)}" + if (over) " · se acabó su tiempo" else "",
+                    style = t.secondary, color = if (over) bg else Color(0xFF555555),
                 )
-                Box(
-                    Modifier.clip(KtpjShapes.pill).background(white).clickable(role = Role.Button, onClick = onStepDone)
-                        .padding(horizontal = 18.dp, vertical = 10.dp),
-                ) { Text("✓ Paso hecho", style = t.captionStrong, color = bg) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier.weight(1f).clip(KtpjShapes.pill).background(bg).clickable(role = Role.Button, onClick = onStepDone).padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("✓ Terminé", style = t.captionStrong, color = white) }
+                    Box(
+                        Modifier.weight(1f).clip(KtpjShapes.pill).border(1.5.dp, bg, KtpjShapes.pill).clickable(role = Role.Button) { adding = true }.padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("＋ Otra (no alcancé)", style = t.captionStrong, color = bg) }
+                }
             }
+            if (editing) StepDialog("Cambiar subtarea", step.text, onDismiss = { editing = false }) { onRenameStep(it); editing = false }
+            if (adding) StepDialog("Otra subtarea", "", onDismiss = { adding = false }) { onAddStep(it); adding = false }
+            Spacer(Modifier.height(14.dp))
+            Text("TAREA", style = t.captionStrong, color = soft)
         } else if (state.idle) {
             Text("El reloj sigue: elige otra tarea y cuenta en este mismo pomodoro.", style = t.secondary, color = soft,
-                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
+                textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 10.dp))
         }
+        state.taskKey?.let { Text(it, style = t.mono, color = soft) }
+        Text(
+            state.taskTitle,
+            style = if (step != null) t.rowTitle else t.zoneTitle,
+            color = if (step != null) soft else white,
+            textAlign = TextAlign.Center,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 4.dp).semantics { heading() },
+        )
 
         Spacer(Modifier.weight(1f))
 
@@ -301,4 +318,34 @@ fun PomodoroBar(state: PomoState, onOpen: () -> Unit) {
         )
         Text("›", style = t.amount, color = Color.White)
     }
+}
+
+
+/** Escribir o corregir una subtarea, con su tiempo (2, 5, 10 o 15 min). */
+@Composable
+private fun StepDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val minRe = Regex("""\s*·\s*(\d+)\s*min\s*$""")
+    var text by remember { mutableStateOf(initial.replace(minRe, "")) }
+    var min by remember { mutableStateOf(minRe.find(initial)?.groupValues?.get(1)?.toIntOrNull() ?: 5) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = text, onValueChange = { text = it.take(70) }, singleLine = true,
+                    placeholder = { Text("Ej. Abrir el correo") },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(2, 5, 10, 15).forEach { m ->
+                        androidx.compose.material3.FilterChip(selected = min == m, onClick = { min = m }, label = { Text("$m min") })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(enabled = text.isNotBlank(), onClick = { onSave("${text.trim()} · $min min") }) { Text("Guardar") }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }

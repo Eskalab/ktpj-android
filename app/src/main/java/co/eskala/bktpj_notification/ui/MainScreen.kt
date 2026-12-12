@@ -285,11 +285,31 @@ fun MainScreen(
                 Pomodoro.taskFinished(ctx, task.id)
                 Toast.makeText(ctx, co.eskala.bktpj_notification.Progress.onTaskDone(ctx), Toast.LENGTH_LONG).show()
             } else {
-                Pomodoro.stepDone(ctx, task.id)
                 val next = co.eskala.bktpj_notification.Pasos.next(co.eskala.bktpj_notification.Pasos.checkNext(task.description))
+                Pomodoro.stepDone(ctx, task.id, next)
                 Toast.makeText(ctx, "✓ Paso hecho" + (next?.let { " · sigue: ${it.text}" } ?: ""), Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    /** "✎ Cambiar": otro nombre (o tiempo) para la subtarea actual. */
+    fun renameStep(task: SpurTask, text: String) {
+        val i = co.eskala.bktpj_notification.Pasos.nextIndex(task.description)
+        if (i < 0) return
+        val desc = co.eskala.bktpj_notification.Pasos.rename(task.description, i, text)
+        scope.launch { SpurTasks.setDescription(ctx, task, desc) }
+        Pomodoro.renameStep(ctx, task.id, co.eskala.bktpj_notification.Paso(text))
+    }
+
+    /** "＋ Otra (no alcancé)": la actual queda hecha y la nueva sigue justo después, con su propio tiempo. */
+    fun addStep(task: SpurTask, text: String) {
+        val i = co.eskala.bktpj_notification.Pasos.nextIndex(task.description)
+        val paso = co.eskala.bktpj_notification.Paso(text)
+        val desc = if (i < 0) co.eskala.bktpj_notification.Pasos.insertAfter(task.description, Int.MAX_VALUE, paso)
+        else co.eskala.bktpj_notification.Pasos.toggle(co.eskala.bktpj_notification.Pasos.insertAfter(task.description, i, paso), i)
+        scope.launch { SpurTasks.setDescription(ctx, task, desc) }
+        Pomodoro.startStep(ctx, task.id, paso)
+        Toast.makeText(ctx, "＋ $text", Toast.LENGTH_SHORT).show()
     }
 
     // "▶ Empezar" desde un aviso de los momentos del día.
@@ -423,6 +443,8 @@ fun MainScreen(
                 state = p,
                 task = tasks.firstOrNull { it.id == p.taskId },
                 onStepDone = { tasks.firstOrNull { it.id == p.taskId }?.let(::checkPaso) },
+                onRenameStep = { text -> tasks.firstOrNull { it.id == p.taskId }?.let { renameStep(it, text) } },
+                onAddStep = { text -> tasks.firstOrNull { it.id == p.taskId }?.let { addStep(it, text) } },
                 onBack = { overlay = null },
                 onTaskDone = {
                     if (p.habit) {

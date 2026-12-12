@@ -139,7 +139,8 @@ class ActionReceiver : BroadcastReceiver() {
                 SpurTasks.restoreCache(context)
                 val task = SpurTasks.tasks.value.firstOrNull { it.id == taskId } ?: return@launch
                 val closed = SpurTasks.checkNextPaso(context, task)
-                if (closed) Pomodoro.taskFinished(context, taskId) else Pomodoro.stepDone(context, taskId)
+                if (closed) Pomodoro.taskFinished(context, taskId)
+                else Pomodoro.stepDone(context, taskId, Pasos.next(Pasos.checkNext(task.description)))
                 val msg = if (closed) Progress.onTaskDone(context) else "✓ Paso hecho"
                 withContext(Dispatchers.Main) { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
             } finally {

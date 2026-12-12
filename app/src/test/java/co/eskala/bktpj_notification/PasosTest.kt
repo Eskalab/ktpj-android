@@ -70,4 +70,17 @@ class PasosTest {
         assertTrue(p.endsWith("Tarea: Programar correos\nDetalle: Campaña recintos"))
         assertEquals(p, Pasos.prompt("Programar correos", "Campaña recintos"))   // mismo texto siempre
     }
+
+    @Test fun cambiarYAgregarOtra() {
+        val i = Pasos.nextIndex(desc)
+        assertEquals(1, i)
+        val renamed = Pasos.rename(desc, i, "Buscar la escritura en el cajón · 2 min")
+        assertEquals("Buscar la escritura en el cajón · 2 min", Pasos.next(renamed)?.text)
+        assertEquals(desc, Pasos.rename(desc, i, "  "))   // vacío no cambia nada
+        // "No alcancé": la actual queda hecha y la nueva va justo después.
+        val more = Pasos.toggle(Pasos.insertAfter(desc, i, Paso("Seguir buscando · 5 min")), i)
+        assertEquals("Seguir buscando · 5 min", Pasos.next(more)?.text)
+        assertEquals("2/4", Pasos.progress(more))
+        assertEquals("Llamar a la notaría · 10 min", Pasos.of(more)[3].text)
+    }
 }

@@ -47,6 +47,8 @@ data class PomoState(
     val estimate: Int? = null,   // pomodoros estimados de la tarea
     val habit: Boolean = false,  // es de un hábito: al terminar se marca el día, no se completa
     val stepSince: Long = 0L,    // desde cuándo va el paso actual (su tiempo corre dentro del pomodoro)
+    val stepEndsAt: Long = 0L,   // cuándo se acaba el tiempo del paso (suena un aviso corto); 0 = sin aviso
+    val stepText: String = "",
 ) {
     /** Sin tarea: se terminó la anterior y el enfoque sigue corriendo hasta elegir otra. */
     val idle: Boolean get() = taskId.isEmpty()
@@ -70,6 +72,9 @@ object Pomodoro {
     private const val CH_END = "spur_pomodoro_end"
     private const val NOTIF_RUN = 9401
     private const val NOTIF_END = 9402
+    private const val NOTIF_STEP = 9403
+    private const val CH_STEP = "spur_paso"
+    const val ACTION_STEP_END = "co.eskala.bktpj_notification.POMO_STEP_END"
     private const val COLOR = 0xFFCF3F0A.toInt()
 
     private const val COUNTS = "spur_pomodoro_counts"
@@ -109,6 +114,8 @@ object Pomodoro {
                     estimate = p.getInt("estimate", 0).takeIf { it > 0 },
                     habit = p.getBoolean("habit", false),
                     stepSince = p.getLong("stepSince", 0L),
+                    stepEndsAt = p.getLong("stepEndsAt", 0L),
+                    stepText = p.getString("stepText", "").orEmpty(),
                 )
             }
             loaded = true
@@ -117,7 +124,57 @@ object Pomodoro {
     }
 
     /** "▶ Empezar": abre el pomodoro de la tarea y arranca el enfoque. Si ya era de esa tarea, sigue donde iba. */
-    fun begin(ctx: Context, task: SpurTask) = begin(ctx, task.id, task.title, task.key, task.pomos, habit = false)
+    fun begin(ctx: Context, task: SpurTask) {
+        begin(ctx, task.id, task.title, task.key, task.pomos, habit = false)
+        // El paso que sigue arranca su propio tiempo (si no venía corriendo ya para esta tarea).
+        val s = _state.value ?: return
+        if (s.taskId == task.id && s.stepEndsAt == 0L) startStep(ctx, task.id, Pasos.next(task.description))
+    }
+
+    /** Arranca el tiempo del paso [paso] (o lo quita si no hay paso). Al acabarse suena un aviso corto. */
+    fun startStep(ctx: Context, taskId: String, paso: Paso?) {
+        val s = load(ctx) ?: return
+        if (s.taskId != taskId) return
+        val now = System.currentTimeMillis()
+        val min = paso?.let { Pasos.minutes(it.text) }
+        set(ctx, s.copy(stepSince = now, stepEndsAt = min?.let { now + it * 60_000L } ?: 0L, stepText = paso?.text.orEmpty()))
+    }
+
+    /** Se cambió el texto o el tiempo del paso actual: su tiempo sigue contando desde que empezó. */
+    fun renameStep(ctx: Context, taskId: String, paso: Paso) {
+        val s = load(ctx) ?: return
+        if (s.taskId != taskId) return
+        val since = if (s.stepSince > 0) s.stepSince else System.currentTimeMillis()
+        val end = Pasos.minutes(paso.text)?.let { since + it * 60_000L }?.takeIf { it > System.currentTimeMillis() } ?: 0L
+        set(ctx, s.copy(stepSince = since, stepEndsAt = end, stepText = paso.text))
+    }
+
+    /** Suena la alarma del paso: un pitido corto y una vibración breve, nada más. */
+    fun stepAlarm(ctx: Context) {
+        val s = load(ctx) ?: return
+        if (s.stepEndsAt <= 0L || s.stepEndsAt > System.currentTimeMillis() + 1_000) return
+        set(ctx, s.copy(stepEndsAt = 0L))
+        runCatching {
+            val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, 70)
+            tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 700)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone.release() }, 1_200)
+        }
+        runCatching {
+            ctx.getSystemService(android.os.Vibrator::class.java)
+                ?.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 200, 150, 200), -1))
+        }
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_STEP, "Tiempo del paso", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) })
+        post(ctx, NOTIF_STEP, NotificationCompat.Builder(ctx, CH_STEP)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(COLOR)
+            .setContentTitle("⏱ Se acabó el tiempo del paso")
+            .setContentText("${s.stepText.ifEmpty { s.taskTitle }}: ¿lo terminaste o creas otro?")
+            .setContentIntent(openScreen(ctx))
+            .setSilent(true)
+            .setAutoCancel(true)
+            .build())
+    }
 
     /** Pomodoro de un hábito (ej. "Leer · 10 páginas"). */
     fun begin(ctx: Context, h: Habit) = begin(ctx, h.id, h.title + (h.goalLabel?.let { " · $it" } ?: ""), h.key, null, habit = true)
@@ -138,7 +195,7 @@ object Pomodoro {
         if (cur != null) {
             // Lo trabajado hasta ahora queda en la tarea anterior; desde ya cuenta para esta.
             if (cur.mode == PomoMode.FOCUS && cur.running && !cur.idle) PomoLog.close(ctx, PomoEnd.STOPPED, now)
-            val next = cur.copy(taskId = id, taskTitle = title, taskKey = key, estimate = estimate, habit = habit, stepSince = now)
+            val next = cur.copy(taskId = id, taskTitle = title, taskKey = key, estimate = estimate, habit = habit, stepSince = now, stepEndsAt = 0L, stepText = "")
             set(ctx, next)
             if (next.mode == PomoMode.FOCUS && next.running) PomoLog.run(ctx, next, now)
             if (!next.running) start(ctx)
@@ -157,14 +214,11 @@ object Pomodoro {
         if (s.taskId != taskId) return
         if (!s.running) { stop(ctx, taskId); return }
         if (s.mode == PomoMode.FOCUS) PomoLog.close(ctx, PomoEnd.STOPPED)
-        set(ctx, s.copy(taskId = "", taskTitle = "Elige la siguiente tarea", taskKey = null, estimate = null, habit = false, stepSince = 0L))
+        set(ctx, s.copy(taskId = "", taskTitle = "Elige la siguiente tarea", taskKey = null, estimate = null, habit = false, stepSince = 0L, stepEndsAt = 0L, stepText = ""))
     }
 
-    /** Se marcó un paso: el tiempo del siguiente empieza ahora. */
-    fun stepDone(ctx: Context, taskId: String) {
-        val s = load(ctx) ?: return
-        if (s.taskId == taskId) set(ctx, s.copy(stepSince = System.currentTimeMillis()))
-    }
+    /** Se marcó un paso: el tiempo del siguiente ([next]) empieza ahora. */
+    fun stepDone(ctx: Context, taskId: String, next: Paso?) = startStep(ctx, taskId, next)
 
     fun start(ctx: Context) {
         val s = load(ctx) ?: return
@@ -260,11 +314,12 @@ object Pomodoro {
     private fun set(ctx: Context, s: PomoState?) {
         _state.value = s
         val e = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        listOf("taskId", "title", "key", "mode", "endsAt", "remaining", "round", "estimate", "habit", "stepSince").forEach { e.remove(it) }
+        listOf("taskId", "title", "key", "mode", "endsAt", "remaining", "round", "estimate", "habit", "stepSince", "stepEndsAt", "stepText").forEach { e.remove(it) }
         if (s != null) {
             e.putString("taskId", s.taskId).putString("title", s.taskTitle).putString("key", s.taskKey)
                 .putString("mode", s.mode.name).putLong("endsAt", s.endsAt ?: 0L)
                 .putLong("remaining", s.remainingMs).putInt("round", s.round).putInt("estimate", s.estimate ?: 0).putBoolean("habit", s.habit).putLong("stepSince", s.stepSince)
+                .putLong("stepEndsAt", s.stepEndsAt).putString("stepText", s.stepText)
         }
         e.apply()
         sync(ctx, s)
@@ -276,6 +331,14 @@ object Pomodoro {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pi = broadcast(ctx, ACTION_END)
         am.cancel(pi)
+        // Aviso corto del paso, aparte del fin del pomodoro.
+        val stepPi = broadcast(ctx, ACTION_STEP_END)
+        am.cancel(stepPi)
+        if (s != null && s.stepEndsAt > System.currentTimeMillis()) {
+            val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, s.stepEndsAt, stepPi)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, s.stepEndsAt, stepPi)
+        }
         val nm = NotificationManagerCompat.from(ctx)
         if (s == null) { nm.cancel(NOTIF_RUN); return }
         val end = s.endsAt
@@ -375,6 +438,7 @@ class PomodoroReceiver : BroadcastReceiver() {
         val ctx = context.applicationContext
         when (intent.action) {
             Pomodoro.ACTION_END -> Pomodoro.finishIfDue(ctx)
+            Pomodoro.ACTION_STEP_END -> Pomodoro.stepAlarm(ctx)
             Pomodoro.ACTION_PAUSE -> Pomodoro.pause(ctx)
             Pomodoro.ACTION_RESUME -> {
                 NotificationManagerCompat.from(ctx).cancel(9402)

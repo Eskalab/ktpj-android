@@ -228,6 +228,12 @@ object SpurTasks {
         return false
     }
 
+    /** Guarda un detalle nuevo (pasos renombrados o agregados) sin tocar lo demás. */
+    suspend fun setDescription(ctx: Context, task: SpurTask, desc: String?) {
+        update(ctx, task.id, task.title, desc, task.due, task.priority, task.app, task.project, task.pomos)
+        _tasks.value = _tasks.value.map { if (it.id == task.id) it.copy(description = desc) else it }
+    }
+
     /** Pausa o reanuda una épica. Al reanudar, [shiftDays] corre las fechas de sus pendientes. */
     suspend fun setEpicPaused(ctx: Context, projectId: String, paused: Boolean, shiftDays: Int = 0): Result<Unit> {
         val r = NeonRepository.setProjectPaused(ctx, projectId, paused)
