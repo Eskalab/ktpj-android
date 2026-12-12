@@ -98,8 +98,27 @@ object Pasos {
      * si cambias una, cambia la otra. Con reglas cerradas y formato exacto, la respuesta sale siempre igual
      * de forma (y casi siempre igual de contenido); una vez guardados en Spur, los pasos ya no cambian.
      */
-    fun prompt(title: String, detail: String?): String = buildString {
+    fun prompt(title: String, detail: String?, request: String? = null): String = buildString {
         appendLine("Divide esta tarea en pasos muy sencillos. Reglas fijas (Pasos v1):")
+        rules()
+    }.let { it + task(title, detail) + wish(request) }.trimEnd()
+
+    /**
+     * Corregir pasos que ya existen: las mismas reglas, los pasos pendientes actuales y lo que [request]
+     * pide cambiar. Claude devuelve la lista COMPLETA de pendientes ya corregida, mismo formato
+     * (así "Pegar pasos" la lee igual). Los pasos ya hechos no se mandan y se conservan.
+     */
+    fun editPrompt(title: String, detail: String?, pending: List<Paso>, request: String): String = buildString {
+        appendLine("Corrige los pasos de esta tarea según lo que pido. Reglas fijas (Pasos v1):")
+        rules()
+        appendLine("11. Devuelve la lista COMPLETA ya corregida, no solo lo que cambió.")
+        appendLine("12. Los pasos que no pedí cambiar van exactamente igual, con el mismo texto.")
+    }.let { base ->
+        base + task(title, detail) + "\nPasos actuales:\n" +
+            pending.mapIndexed { i, p -> "${i + 1}. ${p.text}" }.joinToString("\n") + "\n" + wish(request)
+    }.trimEnd()
+
+    private fun StringBuilder.rules() {
         appendLine("1. Responde SOLO con la lista. Sin saludo, sin explicación, sin preguntas.")
         appendLine("2. Entre 3 y 7 pasos, en el orden en que se hacen.")
         appendLine("3. Cada línea con este formato exacto: N. <verbo en infinitivo> <qué> · <minutos> min")
@@ -110,8 +129,15 @@ object Pasos {
         appendLine("8. Si falta información, no preguntes: pon un paso \"Averiguar <lo que falta>\".")
         appendLine("9. Usa las palabras de la tarea; no inventes nombres, montos ni lugares.")
         appendLine("10. Si te doy la misma tarea otra vez, responde exactamente la misma lista.")
-        appendLine()
-        appendLine("Tarea: ${title.trim()}")
-        if (!detail.isNullOrBlank()) appendLine("Detalle: ${detail.trim()}")
-    }.trimEnd()
+    }
+
+    private fun task(title: String, detail: String?) =
+        "\nTarea: ${title.trim()}\n" + (if (!detail.isNullOrBlank()) "Detalle: ${detail.trim()}\n" else "")
+
+    private fun wish(request: String?) =
+        if (request.isNullOrBlank()) "" else "\nLo que quiero: ${request.trim()}\n"
+
+    /** Pega la respuesta: los pasos ya hechos se quedan; los pendientes se reemplazan por los de Claude. */
+    fun mergeReply(current: List<Paso>, reply: List<Paso>): List<Paso> =
+        (current.filter { it.done } + reply.map { it.copy(done = false) }).take(MAX + current.count { it.done })
 }

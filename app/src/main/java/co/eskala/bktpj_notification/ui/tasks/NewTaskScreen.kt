@@ -299,6 +299,8 @@ private fun PasosField(
     val t = KtpjTheme.type
     val ctx = LocalContext.current
     var adding by remember { mutableStateOf("") }
+    var wish by remember { mutableStateOf("") }   // lo que le pides a Claude ("cambia el paso 2 por…")
+    val pending = pasos.filter { !it.done }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         pasos.forEachIndexed { i, p ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -326,11 +328,22 @@ private fun PasosField(
                 if (adding.isNotBlank()) { onChange(pasos + co.eskala.bktpj_notification.Paso(adding.trim())); adding = "" }
             }
         }
+        // Tú escribes qué quieres; Spur arma el resto (reglas fijas + pasos actuales + formato de respuesta).
+        TextBox(
+            wish, { wish = it.take(300) },
+            if (pending.isEmpty()) "Pídele algo a Claude (opcional): ej. que el primero sea abrir el correo"
+            else "¿Qué quieres cambiar? Ej. cambia el paso 2 por llamar a la notaría",
+            "Lo que le pides a Claude", ImeAction.Done,
+        ) {}
         Row(horizontalArrangement = Arrangement.spacedBy(KtpjDimens.cardGap)) {
             co.eskala.bktpj_notification.ui.components.OutlinePill(
-                "✨ Dividir con Claude",
-                enabled = title.isNotBlank(),
-                onClick = { askClaude(ctx, co.eskala.bktpj_notification.Pasos.prompt(title, detail)) },
+                if (pending.isEmpty()) "✨ Dividir con Claude" else "✨ Corregir con Claude",
+                enabled = title.isNotBlank() && (pending.isEmpty() || wish.isNotBlank()),
+                onClick = {
+                    val prompt = if (pending.isEmpty()) co.eskala.bktpj_notification.Pasos.prompt(title, detail, wish)
+                    else co.eskala.bktpj_notification.Pasos.editPrompt(title, detail, pending, wish)
+                    askClaude(ctx, prompt)
+                },
                 modifier = Modifier.weight(1f),
             )
             co.eskala.bktpj_notification.ui.components.OutlinePill(
@@ -340,7 +353,7 @@ private fun PasosField(
                         ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
                     val got = co.eskala.bktpj_notification.Pasos.parseReply(clip)
                     if (got.isEmpty()) android.widget.Toast.makeText(ctx, "Copia primero la lista que te dio Claude", android.widget.Toast.LENGTH_LONG).show()
-                    else onChange(got)
+                    else onChange(co.eskala.bktpj_notification.Pasos.mergeReply(pasos, got))
                 },
                 modifier = Modifier.weight(1f),
             )

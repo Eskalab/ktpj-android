@@ -83,4 +83,18 @@ class PasosTest {
         assertEquals("2/4", Pasos.progress(more))
         assertEquals("Llamar a la notaría · 10 min", Pasos.of(more)[3].text)
     }
+
+    @Test fun corregirConClaude() {
+        val pending = Pasos.of(desc).filter { !it.done }
+        val p = Pasos.editPrompt("Escritura", null, pending, "cambia el paso 2 por ir a la notaría")
+        assertTrue(p.contains("Devuelve la lista COMPLETA"))
+        assertTrue(p.contains("Pasos actuales:\n1. Buscar el número de la escritura · 5 min\n2. Llamar a la notaría · 10 min"))
+        assertTrue(p.endsWith("Lo que quiero: cambia el paso 2 por ir a la notaría"))
+        assertEquals(p, Pasos.editPrompt("Escritura", null, pending, "cambia el paso 2 por ir a la notaría"))
+        // Al pegar: el paso hecho se queda, los pendientes se reemplazan.
+        val merged = Pasos.mergeReply(Pasos.of(desc), Pasos.parseReply("1. Buscar el número · 5 min\n2. Ir a la notaría · 15 min"))
+        assertEquals(listOf(true, false, false), merged.map { it.done })
+        assertEquals("Ir a la notaría · 15 min", merged[2].text)
+        assertTrue(Pasos.prompt("X", null, "que el primero sea abrir el correo").endsWith("Lo que quiero: que el primero sea abrir el correo"))
+    }
 }
