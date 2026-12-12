@@ -63,7 +63,7 @@ fun NowCard(
         // Con pasos: lo grande es el siguiente paso; la tarea queda como contexto.
         val step = co.eskala.bktpj_notification.Pasos.next(task.description)
         if (step != null) {
-            Text(step.text, style = t.zoneTitle, color = c.fg)
+            Text(co.eskala.bktpj_notification.Pasos.shown(step.text), style = t.zoneTitle, color = c.fg)
             Text("${task.title} · paso ${co.eskala.bktpj_notification.Pasos.progress(task.description)}", style = t.secondary, color = c.muted)
         } else {
             Text(task.title, style = t.zoneTitle, color = c.fg)

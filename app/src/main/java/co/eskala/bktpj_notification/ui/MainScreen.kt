@@ -445,6 +445,15 @@ fun MainScreen(
                 onStepDone = { tasks.firstOrNull { it.id == p.taskId }?.let(::checkPaso) },
                 onRenameStep = { text -> tasks.firstOrNull { it.id == p.taskId }?.let { renameStep(it, text) } },
                 onAddStep = { text -> tasks.firstOrNull { it.id == p.taskId }?.let { addStep(it, text) } },
+                onStartWait = {
+                    tasks.firstOrNull { it.id == p.taskId }?.let { task ->
+                        co.eskala.bktpj_notification.Pasos.next(task.description)?.let { step ->
+                            co.eskala.bktpj_notification.Esperas.start(ctx, step.text, task.title, co.eskala.bktpj_notification.Pasos.minutes(step.text) ?: 10)
+                            Toast.makeText(ctx, "⏳ Corriendo. Sigue con lo siguiente: te aviso.", Toast.LENGTH_SHORT).show()
+                        }
+                        checkPaso(task)
+                    }
+                },
                 onBack = { overlay = null },
                 onTaskDone = {
                     if (p.habit) {

@@ -75,6 +75,7 @@ fun PomodoroScreen(
     onStepDone: () -> Unit = {},
     onRenameStep: (String) -> Unit = {},
     onAddStep: (String) -> Unit = {},
+    onStartWait: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val t = KtpjTheme.type
@@ -111,13 +112,32 @@ fun PomodoroScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+        // Esperas corriendo (papas hirviendo…): siempre a la vista, con lo que falta.
+        val esperas by co.eskala.bktpj_notification.Esperas.list.collectAsState()
+        LaunchedEffect(Unit) { co.eskala.bktpj_notification.Esperas.load(ctx) }
+        var tickW by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(esperas.isNotEmpty()) { while (esperas.isNotEmpty()) { tickW = System.currentTimeMillis(); delay(1_000) } }
+        esperas.forEach { e ->
+            val left = e.remaining(tickW)
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(KtpjShapes.pill).background(white.copy(alpha = 0.18f))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("⏳ ${e.text} · " + if (left == 0L) "¡ya!" else "quedan ${Pomodoro.format(left)}",
+                    style = t.captionStrong, color = white, maxLines = 1, modifier = Modifier.weight(1f))
+                Text("✓ Listo", style = t.captionStrong, color = white,
+                    modifier = Modifier.clip(KtpjShapes.pill).clickable(role = Role.Button) { co.eskala.bktpj_notification.Esperas.done(ctx, e.id) }.padding(6.dp))
+            }
+        }
         // Arriba la subtarea (lo que haces AHORA, con su tiempo); debajo, la tarea general.
         val step = task?.let { co.eskala.bktpj_notification.Pasos.next(it.description) }
         if (step != null) {
             val budget = co.eskala.bktpj_notification.Pasos.minutes(step.text)
+            val wait = co.eskala.bktpj_notification.Pasos.isWait(step.text)
             val tick = if (state.running) now else System.currentTimeMillis()
             val spent = if (state.stepSince > 0) (tick - state.stepSince).coerceAtLeast(0) else 0L
-            val over = budget != null && spent > budget * 60_000L
+            val over = !wait && budget != null && spent > budget * 60_000L
             var editing by remember { mutableStateOf(false) }
             var adding by remember { mutableStateOf(false) }
             Column(
@@ -125,24 +145,28 @@ fun PomodoroScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("SUBTAREA ${co.eskala.bktpj_notification.Pasos.progress(task.description)}", style = t.captionStrong, color = bg, modifier = Modifier.weight(1f))
+                    Text((if (wait) "⏳ ESPERA " else "SUBTAREA ") + co.eskala.bktpj_notification.Pasos.progress(task.description), style = t.captionStrong, color = bg, modifier = Modifier.weight(1f))
                     Text("✎ Cambiar", style = t.captionStrong, color = bg,
                         modifier = Modifier.clip(KtpjShapes.pill).clickable(role = Role.Button) { editing = true }.padding(6.dp))
                 }
-                Text(step.text.replace(Regex("""\s*·\s*\d+\s*min\s*$"""), ""), style = t.zoneTitle, color = Color(0xFF1A1A1A))
-                Text(
+                Text(co.eskala.bktpj_notification.Pasos.label(step.text), style = t.zoneTitle, color = Color(0xFF1A1A1A))
+                if (wait) Text(
+                    "Corre sola ${budget ?: 10} min. Arráncala y sigue con lo siguiente: te aviso con alarma cuando pase.",
+                    style = t.secondary, color = Color(0xFF555555),
+                ) else Text(
                     (budget?.let { "⏱ $it min · " } ?: "") + "llevas ${Pomodoro.format(spent)}" + if (over) " · se acabó su tiempo" else "",
                     style = t.secondary, color = if (over) bg else Color(0xFF555555),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
-                        Modifier.weight(1f).clip(KtpjShapes.pill).background(bg).clickable(role = Role.Button, onClick = onStepDone).padding(vertical = 12.dp),
+                        Modifier.weight(1f).clip(KtpjShapes.pill).background(bg).clickable(role = Role.Button, onClick = if (wait) onStartWait else onStepDone).padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center,
-                    ) { Text("✓ Terminé", style = t.captionStrong, color = white) }
+                    ) { Text(if (wait) "▶ Arrancar espera" else "✓ Terminé", style = t.captionStrong, color = white) }
                     Box(
-                        Modifier.weight(1f).clip(KtpjShapes.pill).border(1.5.dp, bg, KtpjShapes.pill).clickable(role = Role.Button) { adding = true }.padding(vertical = 12.dp),
+                        Modifier.weight(1f).clip(KtpjShapes.pill).border(1.5.dp, bg, KtpjShapes.pill)
+                            .clickable(role = Role.Button) { if (wait) onStepDone() else adding = true }.padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center,
-                    ) { Text("＋ Otra (no alcancé)", style = t.captionStrong, color = bg) }
+                    ) { Text(if (wait) "✓ Ya pasó" else "＋ Otra (no alcancé)", style = t.captionStrong, color = bg) }
                 }
             }
             if (editing) StepDialog("Cambiar subtarea", step.text, onDismiss = { editing = false }) { onRenameStep(it); editing = false }

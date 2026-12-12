@@ -66,7 +66,7 @@ class PasosTest {
 
     @Test fun reglasFijasConLaTarea() {
         val p = Pasos.prompt("Programar correos", "Campaña recintos")
-        assertTrue(p.contains("Pasos v1"))
+        assertTrue(p.contains("Pasos v2"))
         assertTrue(p.endsWith("Tarea: Programar correos\nDetalle: Campaña recintos"))
         assertEquals(p, Pasos.prompt("Programar correos", "Campaña recintos"))   // mismo texto siempre
     }

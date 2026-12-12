@@ -94,7 +94,7 @@ object Momentos {
         val comeback = (stats?.daysSinceLastTask(HabitDates.today()) ?: 0) >= 2
         // Con pasos, el aviso propone el siguiente paso (más fácil de empezar que la tarea entera).
         val step = Pasos.next(task.description)
-        val shown = if (step != null) task.copy(title = "${step.text} (${task.title})") else task
+        val shown = if (step != null) task.copy(title = "${Pasos.shown(step.text)} (${task.title})") else task
         val text = MomentPlan.text(slot, shown, variant, stats?.totalTasks ?: 0, comeback)
         p.edit().putInt("variant", variant).putString("last_task", task.id).apply()
 

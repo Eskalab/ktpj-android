@@ -48,6 +48,18 @@ object Pasos {
     /** Minutos que dice el paso ("Abrir Brevo · 2 min" → 2), o null. */
     fun minutes(text: String): Int? = MIN.findAll(text).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
 
+    private val WAIT = Regex("""·\s*espera\s*$""", RegexOption.IGNORE_CASE)
+    private val TAIL = Regex("""(\s*·\s*\d{1,3}\s*min\b)?(\s*·\s*espera)?\s*$""", RegexOption.IGNORE_CASE)
+
+    /** Paso de espera ("Hervir las papas · 20 min · espera"): corre solo, no hay que estar encima. */
+    fun isWait(text: String): Boolean = WAIT.containsMatchIn(text)
+
+    /** El texto sin la cola de tiempo/espera: "Hervir las papas". */
+    fun label(text: String): String = text.replace(TAIL, "").trim()
+
+    /** Para mostrar: "⏳ Hervir las papas · 20 min" en las esperas; el texto tal cual en los demás. */
+    fun shown(text: String): String = if (!isWait(text)) text else "⏳ ${label(text)}" + (minutes(text)?.let { " · $it min" } ?: "")
+
     /** "2/5" o null si no hay pasos. */
     fun progress(description: String?): String? = of(description).takeIf { it.isNotEmpty() }?.let { p -> "${p.count { it.done }}/${p.size}" }
 
@@ -99,7 +111,7 @@ object Pasos {
      * de forma (y casi siempre igual de contenido); una vez guardados en Spur, los pasos ya no cambian.
      */
     fun prompt(title: String, detail: String?, request: String? = null): String = buildString {
-        appendLine("Divide esta tarea en pasos muy sencillos. Reglas fijas (Pasos v1):")
+        appendLine("Divide esta tarea en pasos muy sencillos. Reglas fijas (Pasos v2):")
         rules()
     }.let { it + task(title, detail) + wish(request) }.trimEnd()
 
@@ -109,10 +121,10 @@ object Pasos {
      * (así "Pegar pasos" la lee igual). Los pasos ya hechos no se mandan y se conservan.
      */
     fun editPrompt(title: String, detail: String?, pending: List<Paso>, request: String): String = buildString {
-        appendLine("Corrige los pasos de esta tarea según lo que pido. Reglas fijas (Pasos v1):")
+        appendLine("Corrige los pasos de esta tarea según lo que pido. Reglas fijas (Pasos v2):")
         rules()
-        appendLine("11. Devuelve la lista COMPLETA ya corregida, no solo lo que cambió.")
-        appendLine("12. Los pasos que no pedí cambiar van exactamente igual, con el mismo texto.")
+        appendLine("12. Devuelve la lista COMPLETA ya corregida, no solo lo que cambió.")
+        appendLine("13. Los pasos que no pedí cambiar van exactamente igual, con el mismo texto.")
     }.let { base ->
         base + task(title, detail) + "\nPasos actuales:\n" +
             pending.mapIndexed { i, p -> "${i + 1}. ${p.text}" }.joinToString("\n") + "\n" + wish(request)
@@ -124,11 +136,14 @@ object Pasos {
         appendLine("3. Cada línea con este formato exacto: N. <verbo en infinitivo> <qué> · <minutos> min")
         appendLine("4. El paso 1 dura 2 min y es físico y obvio: abrir, buscar, sacar, escribir una palabra.")
         appendLine("5. Un paso = una sola acción. Ninguno pasa de 15 min; si es más largo, divídelo.")
-        appendLine("6. Minutos solo de esta lista: 2, 5, 10, 15.")
-        appendLine("7. Máximo 60 caracteres por paso. Español, sin emojis.")
+        appendLine("6. Minutos solo de esta lista: 2, 5, 10, 15 (salvo las esperas, regla 11).")
+        appendLine("7. Máximo 60 caracteres por paso sin contar el final \" · N min\". Español, sin emojis.")
         appendLine("8. Si falta información, no preguntes: pon un paso \"Averiguar <lo que falta>\".")
         appendLine("9. Usa las palabras de la tarea; no inventes nombres, montos ni lugares.")
         appendLine("10. Si te doy la misma tarea otra vez, responde exactamente la misma lista.")
+        appendLine("11. Espera = tiempo en que algo corre solo y no hay que estar encima (hervir, hornear, secar, descargar,")
+        appendLine("    que respondan). Ese paso termina en \" · <minutos reales> min · espera\". Justo después van los pasos")
+        appendLine("    que se pueden hacer mientras tanto y luego el que cierra la espera (ej. escurrir). Nunca termines en espera.")
     }
 
     private fun task(title: String, detail: String?) =

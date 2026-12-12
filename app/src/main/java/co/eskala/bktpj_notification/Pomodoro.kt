@@ -136,7 +136,8 @@ object Pomodoro {
         val s = load(ctx) ?: return
         if (s.taskId != taskId) return
         val now = System.currentTimeMillis()
-        val min = paso?.let { Pasos.minutes(it.text) }
+        // Las esperas tienen su propio temporizador (Esperas): aquí no suena el aviso corto.
+        val min = paso?.takeIf { !Pasos.isWait(it.text) }?.let { Pasos.minutes(it.text) }
         set(ctx, s.copy(stepSince = now, stepEndsAt = min?.let { now + it * 60_000L } ?: 0L, stepText = paso?.text.orEmpty()))
     }
 

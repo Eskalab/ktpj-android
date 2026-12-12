@@ -261,6 +261,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             DailySummary.arm(context.applicationContext)
             Pomodoro.rearm(context.applicationContext)
+            Esperas.rearm(context.applicationContext)
         }
     }
 }
