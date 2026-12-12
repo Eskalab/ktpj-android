@@ -78,7 +78,11 @@ fun NewTaskScreen(
     val c = KtpjTheme.colors
     val t = KtpjTheme.type
     var title by rememberSaveable { mutableStateOf(initial?.title.orEmpty()) }
-    var description by rememberSaveable { mutableStateOf(initial?.description.orEmpty()) }
+    // El detalle y los pasos viven juntos en la descripción; aquí se editan por separado.
+    var description by rememberSaveable { mutableStateOf(co.eskala.bktpj_notification.Pasos.split(initial?.description).first) }
+    var pasosRaw by rememberSaveable { mutableStateOf(co.eskala.bktpj_notification.Pasos.join("", co.eskala.bktpj_notification.Pasos.of(initial?.description)).orEmpty()) }
+    val pasos = co.eskala.bktpj_notification.Pasos.of(pasosRaw)
+    fun setPasos(list: List<co.eskala.bktpj_notification.Paso>) { pasosRaw = co.eskala.bktpj_notification.Pasos.join("", list).orEmpty() }
     var due by rememberSaveable { mutableStateOf(initial?.due ?: initialDue) }
     var priority by rememberSaveable { mutableStateOf(initial?.priority ?: false) }
     var app by rememberSaveable { mutableStateOf(initial?.app) }
@@ -88,7 +92,7 @@ fun NewTaskScreen(
 
     fun build() = NewTask(
         title = title.trim(),
-        description = description.trim().ifEmpty { null },
+        description = co.eskala.bktpj_notification.Pasos.join(description, pasos),
         due = due,
         priority = priority,
         app = app,
@@ -145,6 +149,14 @@ fun NewTaskScreen(
                         focus.clearFocus()
                         scope.launch { scroll.animateScrollTo(scroll.maxValue) }
                     }
+                }
+                Field("Pasos (opcional)") {
+                    PasosField(
+                        pasos = pasos,
+                        onChange = ::setPasos,
+                        title = title,
+                        detail = description,
+                    )
                 }
                 Field("Fecha") {
                     DueChips(due, { due = it }, allowPast = initial != null)  // nueva tarea: nada antes de hoy
@@ -269,4 +281,81 @@ private fun NewTaskPreview() = KtpjTheme(ThemeMode.LIGHT) {
 @Composable
 private fun NewTaskDarkPreview() = KtpjTheme(ThemeMode.DARK) {
     NewTaskScreen(saving = false, onSave = {}, onCancel = {})
+}
+
+
+/**
+ * Pasos muy sencillos: se marcan con un toque. "✨ Dividir con Claude" abre Claude con las reglas fijas;
+ * su respuesta se pega con "Pegar pasos". También se pueden escribir a mano.
+ */
+@Composable
+private fun PasosField(
+    pasos: List<co.eskala.bktpj_notification.Paso>,
+    onChange: (List<co.eskala.bktpj_notification.Paso>) -> Unit,
+    title: String,
+    detail: String,
+) {
+    val c = KtpjTheme.colors
+    val t = KtpjTheme.type
+    val ctx = LocalContext.current
+    var adding by remember { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        pasos.forEachIndexed { i, p ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    (if (p.done) "☑ " else "☐ ") + p.text,
+                    style = t.body,
+                    color = if (p.done) c.muted else c.fg,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(role = androidx.compose.ui.semantics.Role.Checkbox) {
+                            onChange(pasos.mapIndexed { j, x -> if (j == i) x.copy(done = !x.done) else x })
+                        }
+                        .padding(vertical = 8.dp),
+                )
+                Text(
+                    "✕", style = t.rowTitle, color = c.muted,
+                    modifier = Modifier
+                        .clickable(onClickLabel = "Quitar paso") { onChange(pasos.filterIndexed { j, _ -> j != i }) }
+                        .padding(10.dp),
+                )
+            }
+        }
+        if (pasos.size < co.eskala.bktpj_notification.Pasos.MAX) {
+            TextBox(adding, { adding = it.take(80) }, "Agregar un paso (ej. Abrir el correo)", "Nuevo paso", ImeAction.Done) {
+                if (adding.isNotBlank()) { onChange(pasos + co.eskala.bktpj_notification.Paso(adding.trim())); adding = "" }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(KtpjDimens.cardGap)) {
+            co.eskala.bktpj_notification.ui.components.OutlinePill(
+                "✨ Dividir con Claude",
+                enabled = title.isNotBlank(),
+                onClick = { askClaude(ctx, co.eskala.bktpj_notification.Pasos.prompt(title, detail)) },
+                modifier = Modifier.weight(1f),
+            )
+            co.eskala.bktpj_notification.ui.components.OutlinePill(
+                "Pegar pasos",
+                onClick = {
+                    val clip = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
+                    val got = co.eskala.bktpj_notification.Pasos.parseReply(clip)
+                    if (got.isEmpty()) android.widget.Toast.makeText(ctx, "Copia primero la lista que te dio Claude", android.widget.Toast.LENGTH_LONG).show()
+                    else onChange(got)
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/** Abre Claude con las reglas y la tarea (y las deja copiadas por si Claude no recibe el texto). */
+private fun askClaude(ctx: android.content.Context, prompt: String) {
+    ctx.getSystemService(android.content.ClipboardManager::class.java)
+        ?.setPrimaryClip(android.content.ClipData.newPlainText("Pasos para Claude", prompt))
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+        .putExtra(android.content.Intent.EXTRA_TEXT, prompt)
+    val claude = android.content.Intent(send).setPackage("com.anthropic.claude")
+    val target = if (claude.resolveActivity(ctx.packageManager) != null) claude else android.content.Intent.createChooser(send, "Dividir con…")
+    runCatching { ctx.startActivity(target.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    android.widget.Toast.makeText(ctx, "En Claude: envía. Luego copia la lista y toca «Pegar pasos».", android.widget.Toast.LENGTH_LONG).show()
 }

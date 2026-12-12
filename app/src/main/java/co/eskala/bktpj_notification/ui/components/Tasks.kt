@@ -96,6 +96,10 @@ fun TaskRow(
         ) {
             task.key?.let { Text(it, style = t.monoSmall, color = c.muted) }
             Text(task.title, style = t.rowTitle, color = c.fg)
+            // Pasos: "▸ Siguiente: Abrir Brevo · 1/4" (solo el siguiente, no la lista).
+            co.eskala.bktpj_notification.Pasos.next(task.description)?.let { p ->
+                Text("▸ ${p.text} · ${co.eskala.bktpj_notification.Pasos.progress(task.description)}", style = t.caption, color = secondary, maxLines = 1)
+            }
             val date = task.due?.let(::dueLabel)
             val overdue = task.due?.let(::isOverdue) == true
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {

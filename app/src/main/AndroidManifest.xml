@@ -24,6 +24,8 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- "✨ Dividir con Claude": abrir la app de Claude con las reglas de los pasos -->
+        <package android:name="com.anthropic.claude" />
     </queries>
 
     <application

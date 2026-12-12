@@ -92,6 +92,7 @@ fun HomeScreen(
     nowTotal: Int = 0,
     onNowStart: () -> Unit = {},
     onNowOther: () -> Unit = {},
+    onNowStep: () -> Unit = {},
     progress: co.eskala.bktpj_notification.ProgressStats? = null,
     pagos: List<co.eskala.bktpj_notification.PagoTarea.Suggestion> = emptyList(),
     onPagoYes: (co.eskala.bktpj_notification.PagoTarea.Suggestion) -> Unit = {},
@@ -125,6 +126,7 @@ fun HomeScreen(
             task = now, position = nowPosition, total = nowTotal,
             onStart = onNowStart, onDone = { now?.let(onTaskDone) }, onOther = onNowOther,
             busy = now != null && now.id in completingTasks,
+            onStep = onNowStep,
         )
         pagos.forEach { p -> PagoSuggestionCard(p, onYes = { onPagoYes(p) }, onNo = { onPagoNo(p) }) }
 

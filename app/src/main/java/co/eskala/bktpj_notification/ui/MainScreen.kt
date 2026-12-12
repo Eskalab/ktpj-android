@@ -241,7 +241,7 @@ fun MainScreen(
             completingTasks -= task.id
             if (r.isSuccess) {
                 if (starting) { Pomodoro.begin(ctx, task); overlay = Overlay.POMODORO }
-                else Pomodoro.stop(ctx, task.id)
+                else Pomodoro.taskFinished(ctx, task.id)
             }
             if (r.isFailure) Toast.makeText(ctx, "No se pudo cambiar: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
         }
@@ -250,8 +250,8 @@ fun MainScreen(
     /** ▶ de "Ahora" o de un aviso: si ya está en curso, abre su pomodoro; si no, la empieza. */
     fun startNow(task: SpurTask) {
         co.eskala.bktpj_notification.Momentos.acted(ctx)
-        if (task.started && Pomodoro.load(ctx) != null) overlay = Overlay.POMODORO
-        else if (task.started) { Pomodoro.begin(ctx, task); overlay = Overlay.POMODORO }
+        // El reloj es uno: si ya corre por otra tarea, sigue contando para esta.
+        if (task.started) { Pomodoro.begin(ctx, task); overlay = Overlay.POMODORO }
         else toggleStarted(task)
     }
 
@@ -261,7 +261,7 @@ fun MainScreen(
         scope.launch {
             val r = SpurTasks.markDone(ctx, task.id)
             completingTasks -= task.id
-            if (r.isSuccess) Pomodoro.stop(ctx, task.id)
+            if (r.isSuccess) Pomodoro.taskFinished(ctx, task.id)
             if (r.isFailure) Toast.makeText(ctx, "No se pudo marcar: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
             else {
                 // Premio inmediato (y no siempre igual): el cerebro disperso no espera "algún día".
@@ -269,6 +269,25 @@ fun MainScreen(
                 co.eskala.bktpj_notification.Momentos.acted(ctx)
                 co.eskala.bktpj_notification.PagoTarea.forget(task.id)
                 followUpOf = task
+            }
+        }
+    }
+
+    /** "✓ Paso hecho": marca el siguiente paso; si era el último, la tarea queda hecha (con celebración). */
+    fun checkPaso(task: SpurTask) {
+        if (task.id in completingTasks) return
+        completingTasks += task.id
+        scope.launch {
+            val closed = SpurTasks.checkNextPaso(ctx, task)
+            completingTasks -= task.id
+            co.eskala.bktpj_notification.Momentos.acted(ctx)
+            if (closed) {
+                Pomodoro.taskFinished(ctx, task.id)
+                Toast.makeText(ctx, co.eskala.bktpj_notification.Progress.onTaskDone(ctx), Toast.LENGTH_LONG).show()
+            } else {
+                Pomodoro.stepDone(ctx, task.id)
+                val next = co.eskala.bktpj_notification.Pasos.next(co.eskala.bktpj_notification.Pasos.checkNext(task.description))
+                Toast.makeText(ctx, "✓ Paso hecho" + (next?.let { " · sigue: ${it.text}" } ?: ""), Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -402,6 +421,8 @@ fun MainScreen(
             if (p == null) { overlay = null; return }
             PomodoroScreen(
                 state = p,
+                task = tasks.firstOrNull { it.id == p.taskId },
+                onStepDone = { tasks.firstOrNull { it.id == p.taskId }?.let(::checkPaso) },
                 onBack = { overlay = null },
                 onTaskDone = {
                     if (p.habit) {
@@ -770,6 +791,7 @@ fun MainScreen(
                     nowPosition = nowRanked.indexOfFirst { it.id == nowTask?.id } + 1,
                     nowTotal = nowRanked.size,
                     onNowStart = { nowTask?.let(::startNow) },
+                    onNowStep = { nowTask?.let(::checkPaso) },
                     onNowOther = {
                         val id = nowTask?.id
                         // Al pasar por todas, vuelve a empezar.

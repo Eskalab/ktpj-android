@@ -70,6 +70,8 @@ fun PomodoroScreen(
     state: PomoState,
     onBack: () -> Unit,
     onTaskDone: () -> Unit,
+    task: co.eskala.bktpj_notification.SpurTask? = null,
+    onStepDone: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val t = KtpjTheme.type
@@ -116,6 +118,34 @@ fun PomodoroScreen(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp).semantics { heading() },
         )
+
+        // Paso actual con su tiempo: corre dentro del pomodoro (el reloj grande es uno para todas las tareas).
+        val step = task?.let { co.eskala.bktpj_notification.Pasos.next(it.description) }
+        if (step != null) {
+            val budget = co.eskala.bktpj_notification.Pasos.minutes(step.text)
+            val tick = if (state.running) now else System.currentTimeMillis()
+            val spent = if (state.stepSince > 0) (tick - state.stepSince).coerceAtLeast(0) else 0L
+            val over = budget != null && spent > budget * 60_000L
+            Column(
+                Modifier.fillMaxWidth().padding(top = 14.dp).clip(KtpjShapes.row).background(white.copy(alpha = 0.12f)).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("PASO ${co.eskala.bktpj_notification.Pasos.progress(task.description)}", style = t.captionStrong, color = soft)
+                Text(step.text, style = t.rowTitle, color = white)
+                Text(
+                    (budget?.let { "⏱ $it min · " } ?: "") + "llevas ${Pomodoro.format(spent)}" +
+                        if (over) " · se pasó: ¿lo terminas o lo partes?" else "",
+                    style = t.caption, color = soft,
+                )
+                Box(
+                    Modifier.clip(KtpjShapes.pill).background(white).clickable(role = Role.Button, onClick = onStepDone)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                ) { Text("✓ Paso hecho", style = t.captionStrong, color = bg) }
+            }
+        } else if (state.idle) {
+            Text("El reloj sigue: elige otra tarea y cuenta en este mismo pomodoro.", style = t.secondary, color = soft,
+                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
+        }
 
         Spacer(Modifier.weight(1f))
 

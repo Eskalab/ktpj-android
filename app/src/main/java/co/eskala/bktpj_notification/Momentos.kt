@@ -23,7 +23,7 @@ import java.util.Calendar
 object Momentos {
     private const val PREFS = "spur_momentos"
     private const val CHANNEL_ID = "spur_momentos"
-    private const val NOTIF_ID = 9401
+    private const val NOTIF_ID = 9411   // 9401 es la notificación fija del pomodoro
 
     const val EXTRA_START = "momento_start"     // abrir la app y empezar esta tarea
     const val EXTRA_TAP = "momento_tap"         // se tocó el aviso: cuenta como atendido
@@ -92,7 +92,10 @@ object Momentos {
         val variant = p.getInt("variant", 0) + 1
         val stats = Progress.restore(ctx)
         val comeback = (stats?.daysSinceLastTask(HabitDates.today()) ?: 0) >= 2
-        val text = MomentPlan.text(slot, task, variant, stats?.totalTasks ?: 0, comeback)
+        // Con pasos, el aviso propone el siguiente paso (más fácil de empezar que la tarea entera).
+        val step = Pasos.next(task.description)
+        val shown = if (step != null) task.copy(title = "${step.text} (${task.title})") else task
+        val text = MomentPlan.text(slot, shown, variant, stats?.totalTasks ?: 0, comeback)
         p.edit().putInt("variant", variant).putString("last_task", task.id).apply()
 
         ctx.getSystemService(NotificationManager::class.java)
@@ -105,7 +108,11 @@ object Momentos {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text.body))
             .setContentIntent(open(ctx, null))
             .addAction(0, "▶ Empezar", open(ctx, task.id))
-            .addAction(0, "✓ Hecha", receiver(ctx, ActionReceiver.ACTION_TASK_DONE, task.id))
+            .addAction(
+                0,
+                if (step != null) "✓ Paso hecho" else "✓ Hecha",
+                receiver(ctx, if (step != null) ActionReceiver.ACTION_PASO_DONE else ActionReceiver.ACTION_TASK_DONE, task.id),
+            )
             .addAction(0, "Otra", receiver(ctx, ActionReceiver.ACTION_MOMENT_OTHER, task.id))
             .setAutoCancel(true)
             .build()

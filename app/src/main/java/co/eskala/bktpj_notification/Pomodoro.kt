@@ -46,7 +46,10 @@ data class PomoState(
     val round: Int,
     val estimate: Int? = null,   // pomodoros estimados de la tarea
     val habit: Boolean = false,  // es de un hábito: al terminar se marca el día, no se completa
+    val stepSince: Long = 0L,    // desde cuándo va el paso actual (su tiempo corre dentro del pomodoro)
 ) {
+    /** Sin tarea: se terminó la anterior y el enfoque sigue corriendo hasta elegir otra. */
+    val idle: Boolean get() = taskId.isEmpty()
     val running: Boolean get() = endsAt != null
     fun remaining(now: Long = System.currentTimeMillis()): Long =
         endsAt?.let { (it - now).coerceAtLeast(0) } ?: remainingMs
@@ -105,6 +108,7 @@ object Pomodoro {
                     round = p.getInt("round", 0),
                     estimate = p.getInt("estimate", 0).takeIf { it > 0 },
                     habit = p.getBoolean("habit", false),
+                    stepSince = p.getLong("stepSince", 0L),
                 )
             }
             loaded = true
@@ -118,6 +122,10 @@ object Pomodoro {
     /** Pomodoro de un hábito (ej. "Leer · 10 páginas"). */
     fun begin(ctx: Context, h: Habit) = begin(ctx, h.id, h.title + (h.goalLabel?.let { " · $it" } ?: ""), h.key, null, habit = true)
 
+    /**
+     * El reloj es UNO para todas las tareas: 25 min de enfoque y 5 de descanso aunque cambies de tarea.
+     * Si ya hay un pomodoro (corriendo o en pausa), cambiar de tarea no lo reinicia: solo cambia de qué es.
+     */
     private fun begin(ctx: Context, id: String, title: String, key: String?, estimate: Int?, habit: Boolean) {
         load(ctx)
         val cur = _state.value
@@ -126,9 +134,36 @@ object Pomodoro {
             if (!cur.running) start(ctx)
             return
         }
-        PomoLog.close(ctx, PomoEnd.STOPPED)   // se cambió de tarea a mitad de un enfoque
-        set(ctx, PomoState(id, title, key, PomoMode.FOCUS, null, PomoMode.FOCUS.fullMs, 0, estimate, habit))
+        val now = System.currentTimeMillis()
+        if (cur != null) {
+            // Lo trabajado hasta ahora queda en la tarea anterior; desde ya cuenta para esta.
+            if (cur.mode == PomoMode.FOCUS && cur.running && !cur.idle) PomoLog.close(ctx, PomoEnd.STOPPED, now)
+            val next = cur.copy(taskId = id, taskTitle = title, taskKey = key, estimate = estimate, habit = habit, stepSince = now)
+            set(ctx, next)
+            if (next.mode == PomoMode.FOCUS && next.running) PomoLog.run(ctx, next, now)
+            if (!next.running) start(ctx)
+            return
+        }
+        set(ctx, PomoState(id, title, key, PomoMode.FOCUS, null, PomoMode.FOCUS.fullMs, 0, estimate, habit, stepSince = now))
         start(ctx)
+    }
+
+    /**
+     * La tarea quedó hecha (o volvió a pendiente): el reloj NO se reinicia. Si estaba corriendo, sigue
+     * hasta el descanso, esperando la siguiente tarea; si estaba quieto, se cierra.
+     */
+    fun taskFinished(ctx: Context, taskId: String) {
+        val s = load(ctx) ?: return
+        if (s.taskId != taskId) return
+        if (!s.running) { stop(ctx, taskId); return }
+        if (s.mode == PomoMode.FOCUS) PomoLog.close(ctx, PomoEnd.STOPPED)
+        set(ctx, s.copy(taskId = "", taskTitle = "Elige la siguiente tarea", taskKey = null, estimate = null, habit = false, stepSince = 0L))
+    }
+
+    /** Se marcó un paso: el tiempo del siguiente empieza ahora. */
+    fun stepDone(ctx: Context, taskId: String) {
+        val s = load(ctx) ?: return
+        if (s.taskId == taskId) set(ctx, s.copy(stepSince = System.currentTimeMillis()))
     }
 
     fun start(ctx: Context) {
@@ -136,7 +171,7 @@ object Pomodoro {
         if (s.running) return
         val ms = if (s.remainingMs <= 0) s.mode.fullMs else s.remainingMs
         val next = s.copy(endsAt = System.currentTimeMillis() + ms, remainingMs = ms)
-        PomoLog.run(ctx, next)
+        if (!next.idle) PomoLog.run(ctx, next)
         set(ctx, next)
     }
 
@@ -164,7 +199,7 @@ object Pomodoro {
     /** Saltar al siguiente: un enfoque saltado cuenta como hecho (igual que al terminar). */
     fun skip(ctx: Context) {
         val s = load(ctx) ?: return
-        if (s.mode == PomoMode.FOCUS) { countDone(ctx, s.taskId); PomoLog.close(ctx, PomoEnd.SKIPPED) }
+        if (s.mode == PomoMode.FOCUS && !s.idle) { countDone(ctx, s.taskId); PomoLog.close(ctx, PomoEnd.SKIPPED) }
         set(ctx, advance(s))
     }
 
@@ -193,7 +228,7 @@ object Pomodoro {
         val s = load(ctx) ?: return
         val end = s.endsAt ?: return
         if (end > System.currentTimeMillis() + 500) return
-        if (s.mode == PomoMode.FOCUS) { countDone(ctx, s.taskId); PomoLog.close(ctx, PomoEnd.COMPLETED, now = end) }
+        if (s.mode == PomoMode.FOCUS && !s.idle) { countDone(ctx, s.taskId); PomoLog.close(ctx, PomoEnd.COMPLETED, now = end) }
         val next = advance(s)
         set(ctx, next)
         notifyEnd(ctx, s, next)
@@ -225,11 +260,11 @@ object Pomodoro {
     private fun set(ctx: Context, s: PomoState?) {
         _state.value = s
         val e = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        listOf("taskId", "title", "key", "mode", "endsAt", "remaining", "round", "estimate", "habit").forEach { e.remove(it) }
+        listOf("taskId", "title", "key", "mode", "endsAt", "remaining", "round", "estimate", "habit", "stepSince").forEach { e.remove(it) }
         if (s != null) {
             e.putString("taskId", s.taskId).putString("title", s.taskTitle).putString("key", s.taskKey)
                 .putString("mode", s.mode.name).putLong("endsAt", s.endsAt ?: 0L)
-                .putLong("remaining", s.remainingMs).putInt("round", s.round).putInt("estimate", s.estimate ?: 0).putBoolean("habit", s.habit)
+                .putLong("remaining", s.remainingMs).putInt("round", s.round).putInt("estimate", s.estimate ?: 0).putBoolean("habit", s.habit).putLong("stepSince", s.stepSince)
         }
         e.apply()
         sync(ctx, s)

@@ -44,6 +44,7 @@ fun NowCard(
     onDone: () -> Unit,
     onOther: () -> Unit,
     busy: Boolean,
+    onStep: () -> Unit = {},
 ) {
     val c = KtpjTheme.colors
     val t = KtpjTheme.type
@@ -59,7 +60,14 @@ fun NowCard(
             Text("Nada pendiente. Disfruta el espacio 🌿", style = t.zoneTitle, color = c.fg)
             return@Column
         }
-        Text(task.title, style = t.zoneTitle, color = c.fg)
+        // Con pasos: lo grande es el siguiente paso; la tarea queda como contexto.
+        val step = co.eskala.bktpj_notification.Pasos.next(task.description)
+        if (step != null) {
+            Text(step.text, style = t.zoneTitle, color = c.fg)
+            Text("${task.title} · paso ${co.eskala.bktpj_notification.Pasos.progress(task.description)}", style = t.secondary, color = c.muted)
+        } else {
+            Text(task.title, style = t.zoneTitle, color = c.fg)
+        }
         val meta = listOfNotNull(
             task.key,
             if (task.priority) "★" else null,
@@ -69,7 +77,8 @@ fun NowCard(
         if (meta.isNotEmpty()) Text(meta, style = t.caption, color = c.muted)
         PrimaryButton(if (task.started) "▶ Seguir" else "▶ Empezar", onClick = onStart, enabled = !busy)
         Row(horizontalArrangement = Arrangement.spacedBy(KtpjDimens.cardGap)) {
-            OutlinePill("✓ Hecha", onClick = onDone, enabled = !busy, modifier = Modifier.weight(1f))
+            if (step != null) OutlinePill("✓ Paso hecho", onClick = onStep, enabled = !busy, modifier = Modifier.weight(1f))
+            else OutlinePill("✓ Hecha", onClick = onDone, enabled = !busy, modifier = Modifier.weight(1f))
             OutlinePill("Otra", onClick = onOther, enabled = !busy && total > 1, modifier = Modifier.weight(1f))
         }
     }

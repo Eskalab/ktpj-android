@@ -21,6 +21,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val ACTION_HABIT_DONE = "co.eskala.bktpj_notification.ACTION_HABIT_DONE"
         const val ACTION_MOMENT_OTHER = "co.eskala.bktpj_notification.ACTION_MOMENT_OTHER"
         const val ACTION_PAGO_NO = "co.eskala.bktpj_notification.ACTION_PAGO_NO"
+        const val ACTION_PASO_DONE = "co.eskala.bktpj_notification.ACTION_PASO_DONE"
         const val EXTRA_TASK_ID = "extra_task_id"
         const val EXTRA_TITLE     = "extra_title"
         const val EXTRA_AMOUNT    = "extra_amount"
@@ -36,6 +37,7 @@ class ActionReceiver : BroadcastReceiver() {
             ACTION_RETRY -> return retry(context, intent)
             ACTION_TASK_DONE -> return taskDone(context, intent)
             ACTION_HABIT_DONE -> return habitDone(context, intent)
+            ACTION_PASO_DONE -> return pasoDone(context, intent)
             ACTION_MOMENT_OTHER -> {
                 Momentos.another(context, intent.getStringExtra(EXTRA_TASK_ID))
                 return
@@ -120,6 +122,26 @@ class ActionReceiver : BroadcastReceiver() {
                     val msg = cheer ?: "No se pudo completar: ${r.exceptionOrNull()?.message}"
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    /** "✓ Paso hecho" desde un aviso: marca el siguiente paso (si era el último, cierra la tarea). */
+    private fun pasoDone(context: Context, intent: Intent) {
+        val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: return
+        cancel(context, intent)
+        Momentos.acted(context)
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                SpurTasks.restoreCache(context)
+                val task = SpurTasks.tasks.value.firstOrNull { it.id == taskId } ?: return@launch
+                val closed = SpurTasks.checkNextPaso(context, task)
+                if (closed) Pomodoro.taskFinished(context, taskId) else Pomodoro.stepDone(context, taskId)
+                val msg = if (closed) Progress.onTaskDone(context) else "✓ Paso hecho"
+                withContext(Dispatchers.Main) { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
             } finally {
                 pending.finish()
             }

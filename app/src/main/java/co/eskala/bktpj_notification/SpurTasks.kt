@@ -217,6 +217,17 @@ object SpurTasks {
         return Result.success(Unit)
     }
 
+    /**
+     * Marca el siguiente paso pendiente. Si era el último, la tarea queda hecha. Devuelve true si cerró la tarea.
+     */
+    suspend fun checkNextPaso(ctx: Context, task: SpurTask): Boolean {
+        val desc = Pasos.checkNext(task.description)
+        if (Pasos.next(desc) == null) { markDone(ctx, task.id); return true }
+        update(ctx, task.id, task.title, desc, task.due, task.priority, task.app, task.project, task.pomos)
+        _tasks.value = _tasks.value.map { if (it.id == task.id) it.copy(description = desc) else it }
+        return false
+    }
+
     /** Pausa o reanuda una épica. Al reanudar, [shiftDays] corre las fechas de sus pendientes. */
     suspend fun setEpicPaused(ctx: Context, projectId: String, paused: Boolean, shiftDays: Int = 0): Result<Unit> {
         val r = NeonRepository.setProjectPaused(ctx, projectId, paused)
