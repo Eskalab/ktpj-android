@@ -76,6 +76,8 @@ fun PomodoroScreen(
     onRenameStep: (String) -> Unit = {},
     onAddStep: (String) -> Unit = {},
     onStartWait: () -> Unit = {},
+    fillers: List<co.eskala.bktpj_notification.SpurTask> = emptyList(),
+    onSwitch: (co.eskala.bktpj_notification.SpurTask) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val t = KtpjTheme.type
@@ -132,7 +134,43 @@ fun PomodoroScreen(
         }
         // Arriba la subtarea (lo que haces AHORA, con su tiempo); debajo, la tarea general.
         val step = task?.let { co.eskala.bktpj_notification.Pasos.next(it.description) }
-        if (step != null) {
+        val waitHere = task?.let { co.eskala.bktpj_notification.Esperas.runningFor(it.id, esperas, tickW) }
+        if (step != null && co.eskala.bktpj_notification.Pasos.blocked(task.description, waitHere != null)) {
+            // Lo que sigue depende de la espera: proponer otra tarea corta que quepa mientras tanto.
+            val leftMin = ((waitHere!!.remaining(tickW) + 59_999) / 60_000).toInt()
+            var skipped by remember { mutableStateOf(listOf<String>()) }
+            val other = co.eskala.bktpj_notification.NextStep.filler(fillers, task.id, leftMin, skipped)
+            Column(
+                Modifier.fillMaxWidth().clip(KtpjShapes.notification).background(white).padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("⏳ ESPERANDO · quedan ${Pomodoro.format(waitHere.remaining(tickW))}", style = t.captionStrong, color = bg)
+                Text("Cuando suene: ${co.eskala.bktpj_notification.Pasos.label(step.text)}", style = t.secondary, color = Color(0xFF555555))
+                if (other != null) {
+                    Text("MIENTRAS TANTO", style = t.captionStrong, color = bg, modifier = Modifier.padding(top = 6.dp))
+                    val otherStep = co.eskala.bktpj_notification.Pasos.next(other.description)
+                    Text(otherStep?.let { co.eskala.bktpj_notification.Pasos.shown(it.text) } ?: other.title, style = t.zoneTitle, color = Color(0xFF1A1A1A))
+                    if (otherStep != null) Text(other.title, style = t.secondary, color = Color(0xFF555555))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            Modifier.weight(1f).clip(KtpjShapes.pill).background(bg).clickable(role = Role.Button) { onSwitch(other) }.padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("▶ Hacer esta", style = t.captionStrong, color = white) }
+                        Box(
+                            Modifier.weight(1f).clip(KtpjShapes.pill).border(1.5.dp, bg, KtpjShapes.pill)
+                                .clickable(role = Role.Button) { skipped = skipped + other.id }.padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("Otra", style = t.captionStrong, color = bg) }
+                    }
+                } else {
+                    Text("No hay otra tarea corta: descansa sin pantalla, te aviso.", style = t.secondary, color = Color(0xFF555555))
+                }
+                Text("✓ Ya pasó la espera", style = t.captionStrong, color = bg,
+                    modifier = Modifier.clip(KtpjShapes.pill).clickable(role = Role.Button) { co.eskala.bktpj_notification.Esperas.done(ctx, waitHere.id) }.padding(6.dp))
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("TAREA", style = t.captionStrong, color = soft)
+        } else if (step != null) {
             val budget = co.eskala.bktpj_notification.Pasos.minutes(step.text)
             val wait = co.eskala.bktpj_notification.Pasos.isWait(step.text)
             val tick = if (state.running) now else System.currentTimeMillis()

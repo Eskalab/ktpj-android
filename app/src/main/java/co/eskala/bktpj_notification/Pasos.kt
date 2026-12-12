@@ -49,16 +49,36 @@ object Pasos {
     fun minutes(text: String): Int? = MIN.findAll(text).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
 
     private val WAIT = Regex("""·\s*espera\s*$""", RegexOption.IGNORE_CASE)
-    private val TAIL = Regex("""(\s*·\s*\d{1,3}\s*min\b)?(\s*·\s*espera)?\s*$""", RegexOption.IGNORE_CASE)
+    private val WHILE = Regex("""·\s*mientras\s*$""", RegexOption.IGNORE_CASE)
+    private val TAIL = Regex("""(\s*·\s*\d{1,3}\s*min\b)?(\s*·\s*(espera|mientras))?\s*$""", RegexOption.IGNORE_CASE)
 
     /** Paso de espera ("Hervir las papas · 20 min · espera"): corre solo, no hay que estar encima. */
     fun isWait(text: String): Boolean = WAIT.containsMatchIn(text)
+
+    /** Paso que se hace mientras corre una espera ("Picar la cebolla · 5 min · mientras"). */
+    fun isWhile(text: String): Boolean = WHILE.containsMatchIn(text)
 
     /** El texto sin la cola de tiempo/espera: "Hervir las papas". */
     fun label(text: String): String = text.replace(TAIL, "").trim()
 
     /** Para mostrar: "⏳ Hervir las papas · 20 min" en las esperas; el texto tal cual en los demás. */
-    fun shown(text: String): String = if (!isWait(text)) text else "⏳ ${label(text)}" + (minutes(text)?.let { " · $it min" } ?: "")
+    fun shown(text: String): String {
+        val min = minutes(text)?.let { " · $it min" } ?: ""
+        return when {
+            isWait(text) -> "⏳ ${label(text)}$min"
+            isWhile(text) -> "${label(text)}$min (mientras)"
+            else -> text
+        }
+    }
+
+    /**
+     * ¿El siguiente paso tiene que esperar? Sí, si hay una espera de esta tarea corriendo y el paso no es de
+     * "mientras tanto" (ej. "Escurrir las papas" mientras todavía hierven).
+     */
+    fun blocked(description: String?, waitRunning: Boolean): Boolean {
+        val p = next(description) ?: return false
+        return waitRunning && !isWait(p.text) && !isWhile(p.text)
+    }
 
     /** "2/5" o null si no hay pasos. */
     fun progress(description: String?): String? = of(description).takeIf { it.isNotEmpty() }?.let { p -> "${p.count { it.done }}/${p.size}" }
@@ -143,7 +163,8 @@ object Pasos {
         appendLine("10. Si te doy la misma tarea otra vez, responde exactamente la misma lista.")
         appendLine("11. Espera = tiempo en que algo corre solo y no hay que estar encima (hervir, hornear, secar, descargar,")
         appendLine("    que respondan). Ese paso termina en \" · <minutos reales> min · espera\". Justo después van los pasos")
-        appendLine("    que se pueden hacer mientras tanto y luego el que cierra la espera (ej. escurrir). Nunca termines en espera.")
+        appendLine("    que se hacen mientras tanto, terminados en \" · <minutos> min · mientras\" (pueden ser ninguno), y luego")
+        appendLine("    el que cierra la espera (ej. escurrir). Nunca termines en espera.")
     }
 
     private fun task(title: String, detail: String?) =

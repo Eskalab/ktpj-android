@@ -31,6 +31,20 @@ object NextStep {
         return started + star + todayList + overdue + noDate + upcoming
     }
 
+    /**
+     * Mientras corre una espera: otra tarea que quepa en los [minutesLeft] que faltan. Primero las que tienen
+     * pasos y el siguiente cabe; si ninguna, las que no tienen pasos. Nunca la misma tarea ni una que empiece esperando.
+     */
+    fun filler(ranked: List<SpurTask>, excludeId: String, minutesLeft: Int, skipped: Collection<String> = emptyList()): SpurTask? {
+        val others = ranked.filter { it.id != excludeId }
+        val fits = others.filter { t ->
+            val p = Pasos.next(t.description) ?: return@filter false
+            !Pasos.isWait(p.text) && (Pasos.minutes(p.text) ?: 99) <= minutesLeft
+        }
+        val pool = fits.ifEmpty { others.filter { Pasos.next(it.description) == null } }
+        return pool.firstOrNull { it.id !in skipped } ?: pool.firstOrNull()
+    }
+
     /** El primero que no se haya saltado con "Otra"; si ya se saltaron todos, vuelve a empezar. */
     fun pick(tasks: List<SpurTask>, today: String, skipped: Collection<String> = emptyList()): SpurTask? {
         val ranked = rank(tasks, today)

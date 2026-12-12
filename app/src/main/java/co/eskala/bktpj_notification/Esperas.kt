@@ -20,17 +20,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Una espera corriendo ("Hervir las papas", termina a las 7:40). */
-data class Espera(val id: Long, val text: String, val task: String, val endsAt: Long) {
+data class Espera(val id: Long, val text: String, val task: String, val endsAt: Long, val taskId: String = "") {
     fun remaining(now: Long = System.currentTimeMillis()) = (endsAt - now).coerceAtLeast(0L)
 
     companion object {
-        /** Una por línea: id|endsAt|texto|tarea (los | del texto se cambian por /). */
+        /** Una por línea: id|endsAt|texto|tarea|taskId (los | del texto se cambian por /). */
         fun encode(list: List<Espera>): String =
-            list.joinToString("\n") { e -> listOf(e.id, e.endsAt, e.text.replace('|', '/'), e.task.replace('|', '/')).joinToString("|") }
+            list.joinToString("\n") { e -> listOf(e.id, e.endsAt, e.text.replace('|', '/'), e.task.replace('|', '/'), e.taskId).joinToString("|") }
 
         fun decode(s: String?): List<Espera> = s.orEmpty().lines().mapNotNull { l ->
             val p = l.split('|')
-            if (p.size != 4) null else Espera(p[0].toLongOrNull() ?: return@mapNotNull null, p[2], p[3], p[1].toLongOrNull() ?: return@mapNotNull null)
+            if (p.size !in 4..5) null
+            else Espera(p[0].toLongOrNull() ?: return@mapNotNull null, p[2], p[3], p[1].toLongOrNull() ?: return@mapNotNull null, p.getOrElse(4) { "" })
         }
     }
 }
@@ -63,9 +64,9 @@ object Esperas {
 
     private fun notifId(e: Espera) = NOTIF_BASE + (e.id % 200).toInt()
 
-    fun start(ctx: Context, stepText: String, taskTitle: String, minutes: Int) {
+    fun start(ctx: Context, stepText: String, taskTitle: String, minutes: Int, taskId: String = "") {
         val now = System.currentTimeMillis()
-        val e = Espera(now, Pasos.label(stepText).ifBlank { taskTitle }, taskTitle, now + minutes * 60_000L)
+        val e = Espera(now, Pasos.label(stepText).ifBlank { taskTitle }, taskTitle, now + minutes * 60_000L, taskId)
         save(ctx, load(ctx) + e)
         arm(ctx, e)
         postRunning(ctx, e)
@@ -81,6 +82,16 @@ object Esperas {
         save(ctx, l.filterNot { it.id == id })
     }
 
+    /** Espera de esta tarea que sigue corriendo (o null). */
+    fun runningFor(taskId: String, list: List<Espera> = _list.value, now: Long = System.currentTimeMillis()): Espera? =
+        list.firstOrNull { it.taskId == taskId && it.endsAt > now }
+
+    /** Volviste a la tarea: las esperas suyas que ya sonaron se apagan solas. */
+    fun clearFinished(ctx: Context, taskId: String) {
+        val now = System.currentTimeMillis()
+        load(ctx).filter { it.taskId == taskId && it.endsAt <= now }.forEach { done(ctx, it.id) }
+    }
+
     /** Se acabó el tiempo: alarma insistente (suena hasta que la toques). */
     fun fire(ctx: Context, id: Long) {
         val e = load(ctx).firstOrNull { it.id == id } ?: return
@@ -89,12 +100,13 @@ object Esperas {
             .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFFB3261E.toInt())
             .setContentTitle("⏳ Ya: ${e.text}")
-            .setContentText("Pasó el tiempo · ${e.task}")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setContentText(if (e.taskId.isNotEmpty()) "Pasó el tiempo · vuelve a «${e.task}»" else "Pasó el tiempo · ${e.task}")
             .addAction(0, "✓ Listo", pi(ctx, ACTION_DONE, e))
             .setDeleteIntent(pi(ctx, ACTION_DONE, e))
-            .setContentIntent(PendingIntent.getActivity(
+            .apply { if (e.taskId.isNotEmpty()) addAction(0, "▶ Volver a la tarea", back(ctx, e)) }
+            .setContentIntent(if (e.taskId.isNotEmpty()) back(ctx, e) else PendingIntent.getActivity(
                 ctx, 9701, Intent(ctx, TableroActivity::class.java).putExtra(Pomodoro.EXTRA_OPEN, true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -129,6 +141,14 @@ object Esperas {
             .addAction(0, "Ya está", pi(ctx, ACTION_DONE, e))
             .build())
     }
+
+    /** Abre la app con el pomodoro de la tarea de la espera (apaga la alarma al llegar). */
+    private fun back(ctx: Context, e: Espera): PendingIntent = PendingIntent.getActivity(
+        ctx, ("volver" + e.id).hashCode(),
+        Intent(ctx, TableroActivity::class.java).putExtra(Momentos.EXTRA_TAP, true).putExtra(Momentos.EXTRA_START, e.taskId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
 
     private fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)

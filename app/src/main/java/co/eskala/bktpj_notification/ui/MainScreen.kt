@@ -318,6 +318,7 @@ fun MainScreen(
         val id = momentStart ?: return@LaunchedEffect
         val task = tasks.firstOrNull { it.id == id } ?: return@LaunchedEffect
         co.eskala.bktpj_notification.Momentos.startRequest.value = null
+        co.eskala.bktpj_notification.Esperas.clearFinished(ctx, id)   // volviste de la alarma de una espera
         tab = Tab.INICIO
         startNow(task)
     }
@@ -445,10 +446,12 @@ fun MainScreen(
                 onStepDone = { tasks.firstOrNull { it.id == p.taskId }?.let(::checkPaso) },
                 onRenameStep = { text -> tasks.firstOrNull { it.id == p.taskId }?.let { renameStep(it, text) } },
                 onAddStep = { text -> tasks.firstOrNull { it.id == p.taskId }?.let { addStep(it, text) } },
+                fillers = nowRanked,
+                onSwitch = { startNow(it) },
                 onStartWait = {
                     tasks.firstOrNull { it.id == p.taskId }?.let { task ->
                         co.eskala.bktpj_notification.Pasos.next(task.description)?.let { step ->
-                            co.eskala.bktpj_notification.Esperas.start(ctx, step.text, task.title, co.eskala.bktpj_notification.Pasos.minutes(step.text) ?: 10)
+                            co.eskala.bktpj_notification.Esperas.start(ctx, step.text, task.title, co.eskala.bktpj_notification.Pasos.minutes(step.text) ?: 10, task.id)
                             Toast.makeText(ctx, "⏳ Corriendo. Sigue con lo siguiente: te aviso.", Toast.LENGTH_SHORT).show()
                         }
                         checkPaso(task)
