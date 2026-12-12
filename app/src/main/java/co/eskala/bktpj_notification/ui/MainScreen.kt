@@ -390,6 +390,10 @@ fun MainScreen(
         if (overlay != null) overlay = null else tab = Tab.INICIO
     }
 
+    // 😮‍💨 Divagar: el selector se abre desde Inicio o desde el pomodoro.
+    var divagarAsk by remember { mutableStateOf(false) }
+    if (divagarAsk) co.eskala.bktpj_notification.ui.home.DivagarDialog(onDismiss = { divagarAsk = false })
+
     when (overlay) {
         Overlay.CALENDAR -> {
             co.eskala.bktpj_notification.ui.tasks.CalendarScreen(onBack = { overlay = null })
@@ -447,6 +451,7 @@ fun MainScreen(
                 onRenameStep = { text -> tasks.firstOrNull { it.id == p.taskId }?.let { renameStep(it, text) } },
                 onAddStep = { text -> tasks.firstOrNull { it.id == p.taskId }?.let { addStep(it, text) } },
                 fillers = nowRanked,
+                onDivagar = { divagarAsk = true },
                 onSwitch = { startNow(it) },
                 onStartWait = {
                     tasks.firstOrNull { it.id == p.taskId }?.let { task ->
@@ -835,6 +840,7 @@ fun MainScreen(
                     pagos = pagos,
                     onPagoYes = { completeTask(it.task) },
                     onPagoNo = { co.eskala.bktpj_notification.PagoTarea.dismiss(ctx, it.task.id, it.payment.id) },
+                    onDivagar = { divagarAsk = true },
                 )
 
                 Tab.TAREAS -> TasksScreen(

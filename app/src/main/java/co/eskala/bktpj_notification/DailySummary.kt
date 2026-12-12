@@ -262,6 +262,7 @@ class BootReceiver : BroadcastReceiver() {
             DailySummary.arm(context.applicationContext)
             Pomodoro.rearm(context.applicationContext)
             Esperas.rearm(context.applicationContext)
+            Divagar.rearm(context.applicationContext)
         }
     }
 }

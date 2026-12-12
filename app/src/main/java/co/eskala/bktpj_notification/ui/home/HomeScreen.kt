@@ -97,6 +97,7 @@ fun HomeScreen(
     pagos: List<co.eskala.bktpj_notification.PagoTarea.Suggestion> = emptyList(),
     onPagoYes: (co.eskala.bktpj_notification.PagoTarea.Suggestion) -> Unit = {},
     onPagoNo: (co.eskala.bktpj_notification.PagoTarea.Suggestion) -> Unit = {},
+    onDivagar: () -> Unit = {},
 ) {
     val c = KtpjTheme.colors
     val t = KtpjTheme.type
@@ -129,6 +130,7 @@ fun HomeScreen(
             onStep = onNowStep,
         )
         pagos.forEach { p -> PagoSuggestionCard(p, onYes = { onPagoYes(p) }, onNo = { onPagoNo(p) }) }
+        DivagarCard(onOpen = onDivagar)
 
         Shortcuts(shortcuts, runningShortcuts, onRunShortcut, onEditShortcut, onAddShortcut)
 

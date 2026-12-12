@@ -78,6 +78,7 @@ fun PomodoroScreen(
     onStartWait: () -> Unit = {},
     fillers: List<co.eskala.bktpj_notification.SpurTask> = emptyList(),
     onSwitch: (co.eskala.bktpj_notification.SpurTask) -> Unit = {},
+    onDivagar: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val t = KtpjTheme.type
@@ -110,6 +111,7 @@ fun PomodoroScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextAction("‹ Volver", soft, onBack)
             Spacer(Modifier.weight(1f))
+            TextAction("😮‍💨 Divagar", soft, onDivagar)
             TextAction("Cerrar pomodoro", soft) { Pomodoro.stop(ctx); onBack() }
         }
 
