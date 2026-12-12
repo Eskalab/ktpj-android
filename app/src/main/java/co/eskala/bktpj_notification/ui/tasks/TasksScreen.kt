@@ -1,6 +1,17 @@
 package co.eskala.bktpj_notification.ui.tasks
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.input.ImeAction
+import co.eskala.bktpj_notification.NeonRepository
+import co.eskala.bktpj_notification.TaskSearch
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Arrangement
@@ -124,6 +135,23 @@ fun TasksScreen(
         }
     }
 
+    // Buscador: con texto, la lista cambia a resultados (pendientes aquí mismo + terminadas desde la base).
+    var query by rememberSaveable { mutableStateOf("") }
+    val searching = query.isNotBlank()
+    val found = remember(query, tasks) { TaskSearch.filter(tasks, query) }
+    var foundDone by remember { mutableStateOf<List<SpurTask>?>(null) }
+    var doneFailed by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    LaunchedEffect(query) {
+        foundDone = null
+        doneFailed = false
+        if (query.isBlank()) return@LaunchedEffect
+        delay(400)   // esperar a que termine de escribir
+        val r = NeonRepository.searchDoneTasks(ctx, TaskSearch.words(query))
+        doneFailed = r.isFailure
+        foundDone = r.getOrNull().orEmpty()
+    }
+
     Box(modifier.fillMaxSize()) {
     LazyColumn(
         Modifier.fillMaxSize().background(c.bg),
@@ -139,8 +167,9 @@ fun TasksScreen(
                 OutlinePill(if (refreshing) "…" else "Actualizar", onClick = onRefresh, enabled = !refreshing)
             }
             PrimaryButton("+ Nueva tarea", onClick = onAdd, modifier = Modifier.padding(bottom = 4.dp))
+            SearchBox(query, { query = it.take(60) }, Modifier.padding(top = 8.dp))
         }
-        if (tasks.isEmpty() && doneToday.isEmpty()) {
+        if (!searching && tasks.isEmpty() && doneToday.isEmpty()) {
             item {
                 Text(
                     "Crea tareas con \"+ Nueva tarea\" o desde Claude Code con /spur: aparecen aquí y te llega una notificación.",
@@ -208,6 +237,38 @@ fun TasksScreen(
             }
         }
 
+        if (searching) {
+            item(key = "s:pend") {
+                Text(if (found.isEmpty()) "PENDIENTES · ninguna" else "PENDIENTES · ${found.size}", style = t.overline, color = c.muted,
+                    modifier = Modifier.padding(top = 10.dp).semantics { heading() })
+            }
+            items(found, key = { "s:" + it.id }) { task ->
+                TaskRow(
+                    task,
+                    busy = task.id in completing || task.id in moving,
+                    onDone = { onDone(task) },
+                    onTogglePriority = { onTogglePriority(task) },
+                    onEditDate = { editingDate = task },
+                    onEdit = { onEdit(task) },
+                    onToggleStarted = { onToggleStarted(task) },
+                    onOpenEpic = onOpenEpic,
+                )
+            }
+            val done = foundDone
+            item(key = "s:done") {
+                Text(
+                    when {
+                        done == null -> "TERMINADAS · buscando…"
+                        doneFailed -> "TERMINADAS · sin conexión"
+                        done.isEmpty() -> "TERMINADAS · ninguna"
+                        else -> "TERMINADAS · ${done.size}"
+                    },
+                    style = t.overline, color = c.muted,
+                    modifier = Modifier.padding(top = 14.dp).semantics { heading() },
+                )
+            }
+            if (done != null) items(done, key = { "sd:" + it.id }) { DoneTaskRow(it) }
+        } else {
         if (habits.isNotEmpty() || habitsError == null) {
             val dueHabits = habits.filter { it.dueToday }
             header("HÁBITOS" + if (dueHabits.isNotEmpty()) " · ${dueHabits.count { it.doneToday }}/${dueHabits.size} hoy" else "", 0, openHabits) { openHabits = !openHabits }
@@ -254,6 +315,7 @@ fun TasksScreen(
             header("ÉPICAS", epics.size, openEpics) { openEpics = !openEpics }
             if (openEpics) items(epics, key = { "epic:" + it.id }) { e -> EpicRow(e, onOpen = { onOpenEpic(e) }) }
         }
+        }
     }
     SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(8.dp)) { data ->
         Snackbar(data, shape = KtpjShapes.card, containerColor = c.invBg, contentColor = c.invFg, actionColor = c.accent)
@@ -272,6 +334,38 @@ fun TasksScreen(
             onDismiss = { editingDate = null },
         )
     }
+}
+
+/** Caja de búsqueda por palabra, con ✕ para borrar. */
+@Composable
+private fun SearchBox(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val c = KtpjTheme.colors
+    val t = KtpjTheme.type
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = t.body.copy(color = c.fg),
+        cursorBrush = SolidColor(c.fg),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = modifier.fillMaxWidth().semantics { contentDescription = "Buscar tareas por palabra" },
+        decorationBox = { inner ->
+            Row(
+                Modifier.fillMaxWidth().border(1.dp, c.muted, KtpjShapes.row).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("🔍", style = t.body, modifier = Modifier.padding(end = 10.dp))
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) Text("Buscar: palabra del título, detalle o SP-12", style = t.body, color = c.muted, maxLines = 1)
+                    inner()
+                }
+                if (value.isNotEmpty()) {
+                    Text("✕", style = t.rowTitle, color = c.muted,
+                        modifier = Modifier.clip(KtpjShapes.row).clickable(role = Role.Button, onClickLabel = "Borrar búsqueda") { onChange("") }.padding(start = 10.dp))
+                }
+            }
+        },
+    )
 }
 
 internal fun sampleTasks() = listOf(

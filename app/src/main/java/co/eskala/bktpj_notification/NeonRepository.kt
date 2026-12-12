@@ -468,6 +468,22 @@ object NeonRepository {
             listOf(sinceUtc),
         ).mapCatching { it.taskRows() }
 
+    /** Buscador: tareas ya terminadas cuyo título, detalle o clave contienen todas las [words] (sin tildes). */
+    suspend fun searchDoneTasks(ctx: Context, words: List<String>): Result<List<SpurTask>> {
+        if (words.isEmpty()) return Result.success(emptyList())
+        val hay = "translate(lower(c.title || ' ' || coalesce(c.description, '') || ' ' || coalesce(c.key, '')), 'áéíóúüñ', 'aeiouun')"
+        val conds = words.indices.joinToString(" AND ") { "$hay LIKE '%' || \$${it + 1} || '%'" }
+        return sql(
+            ctx,
+            """SELECT $TASK_COLS
+               FROM cards c LEFT JOIN projects p ON p.id = c.project_id
+               WHERE c.source_type IN ('claude', 'spur') AND c.done AND NOT c.archived AND $conds
+               ORDER BY c.done_at DESC NULLS LAST, c.created_at DESC
+               LIMIT 20""",
+            words,
+        ).mapCatching { it.taskRows() }
+    }
+
     /** Tarea terminada con la hora exacta (ms), para el calendario. */
     data class DoneAt(val task: SpurTask, val at: Long)
 
