@@ -38,7 +38,7 @@ class DivagarActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val s = Divagar.load(this)
         if (s == null) { finish(); return }
-        val tasks = SpurTasks.tasks.value.ifEmpty { OfflineCache.get(this).tasks.orEmpty() }
+        val tasks = SpurTasks.tasks.value.ifEmpty { OfflineCache.get(this).tasks.orEmpty().filterNot { it.event } }
         val next = NextStep.pick(tasks, HabitDates.today())
         val step = next?.let { Pasos.next(it.description) }
         val nextText = step?.let { Pasos.shown(it.text) } ?: next?.title

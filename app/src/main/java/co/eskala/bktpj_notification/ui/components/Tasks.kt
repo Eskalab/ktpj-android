@@ -95,7 +95,7 @@ fun TaskRow(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             task.key?.let { Text(it, style = t.monoSmall, color = c.muted) }
-            Text(task.title, style = t.rowTitle, color = c.fg)
+            Text(if (task.event) "📅 ${task.title}" + (task.at?.let { " · " + co.eskala.bktpj_notification.EventPlan.whenLabel(it) } ?: "") else task.title, style = t.rowTitle, color = c.fg)
             // Pasos: "▸ Siguiente: Abrir Brevo · 1/4" (solo el siguiente, no la lista).
             co.eskala.bktpj_notification.Pasos.next(task.description)?.let { p ->
                 Text("▸ ${co.eskala.bktpj_notification.Pasos.shown(p.text)} · ${co.eskala.bktpj_notification.Pasos.progress(task.description)}", style = t.caption, color = secondary, maxLines = 1)
@@ -199,7 +199,7 @@ fun DoneTaskRow(task: SpurTask, modifier: Modifier = Modifier, titleColor: andro
         Column(Modifier.weight(1f)) {
             task.key?.let { Text(it, style = t.monoSmall, color = c.muted) }
             Text(
-                task.title,
+                if (task.event) "📅 ${task.title}" else task.title,
                 style = t.body.copy(textDecoration = TextDecoration.LineThrough),
                 color = titleColor ?: c.muted,
             )

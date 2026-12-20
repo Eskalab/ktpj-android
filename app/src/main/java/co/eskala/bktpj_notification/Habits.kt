@@ -171,6 +171,8 @@ object HabitDates {
     private val ISO = SimpleDateFormat("yyyy-MM-dd", Locale.US)
     fun iso(cal: Calendar): String = synchronized(ISO) { ISO.format(cal.time) }
     fun today(): String = iso(Calendar.getInstance())
+    /** Día local de un instante (ms). */
+    fun isoOf(ms: Long): String = iso(Calendar.getInstance().apply { timeInMillis = ms })
     fun parse(d: String): Calendar = Calendar.getInstance().apply { time = synchronized(ISO) { ISO.parse(d)!! } }
     fun daysAgo(n: Int): String = iso(Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -n) })
 

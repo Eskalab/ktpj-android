@@ -98,13 +98,16 @@ fun CalendarScreen(onBack: () -> Unit) {
             .onFailure { done = emptyList(); doneError = it.message }
     }
 
+    // Eventos que vienen (o sin confirmar) también salen en su día y hora; los que pasaron ya vienen en "done".
+    val upcomingEvents by co.eskala.bktpj_notification.SpurTasks.events.collectAsState()
+    val withEvents = done.orEmpty() + upcomingEvents.mapNotNull { e -> e.at?.let { NeonRepository.DoneAt(e, it) } }
     val dayEnd = selected + 86_400_000L
     val daySessions = sessions.filter { it.start in selected until dayEnd }.sortedBy { it.start }
-    val dayDone = done.orEmpty().filter { it.at in selected until dayEnd }
+    val dayDone = withEvents.filter { it.at in selected until dayEnd }
     val dayIso = HabitDates.iso(Calendar.getInstance().apply { timeInMillis = selected })
     val dayHabits = habits.filter { dayIso in it.checks }
-    val activeDays: Set<Long> = remember(sessions, done) {
-        (sessions.map { startOfDay(it.start) } + done.orEmpty().map { startOfDay(it.at) }).toSet()
+    val activeDays: Set<Long> = remember(sessions, done, upcomingEvents) {
+        (sessions.map { startOfDay(it.start) } + withEvents.map { startOfDay(it.at) }).toSet()
     }
 
     Column(Modifier.fillMaxSize().background(c.bg).safeDrawingPadding()) {
@@ -294,7 +297,7 @@ private fun Timeline(sessions: List<PomoSession>, done: List<NeonRepository.Done
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Box(Modifier.size(8.dp).clip(KtpjShapes.pill).background(c.green))
-                    Text("✓ " + d.task.title, style = t.caption, color = c.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (d.task.event) "📅 " else "✓ ") + d.task.title, style = t.caption, color = c.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -308,7 +311,10 @@ private fun DayList(sessions: List<PomoSession>, done: List<NeonRepository.DoneA
     val t = KtpjTheme.type
     data class Item(val at: Long, val mark: String, val text: String, val right: String)
     val items = sessions.map { Item(it.start, statusMark(it.status), (it.key?.let { k -> "$k · " } ?: "") + it.title, rangeLabel(it) + " · ${it.minutes} min") } +
-        done.map { Item(it.at, "✓", (it.task.key?.let { k -> "$k · " } ?: "") + it.task.title, "terminada " + clockLabel(it.at)) }
+        done.map {
+            if (it.task.event) Item(it.at, "📅", it.task.title, (if (it.at > System.currentTimeMillis()) "va a pasar " else "pasó ") + clockLabel(it.at))
+            else Item(it.at, "✓", (it.task.key?.let { k -> "$k · " } ?: "") + it.task.title, "terminada " + clockLabel(it.at))
+        }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("DETALLE", style = t.overline, color = c.muted)
         items.sortedBy { it.at }.forEach { i ->

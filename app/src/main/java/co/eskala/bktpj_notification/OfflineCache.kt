@@ -21,17 +21,17 @@ object CacheCodec {
     private fun b(v: Boolean) = if (v) "1" else "0"
 
     fun project(p: TaskProject): String = OfflineCodec.record(
-        p.id, p.title, p.color, p.prefix, p.total.toString(), p.done.toString(), b(p.paused),
+        p.id, p.title, p.color, p.prefix, p.total.toString(), p.done.toString(), b(p.paused), p.goal,
     )
 
     fun parseProject(s: String): TaskProject {
         val f = OfflineCodec.parse(s)
-        return TaskProject(f[0]!!, f[1].orEmpty(), f[2], f[3], f[4]?.toIntOrNull() ?: 0, f[5]?.toIntOrNull() ?: 0, f[6] == "1")
+        return TaskProject(f[0]!!, f[1].orEmpty(), f[2], f[3], f[4]?.toIntOrNull() ?: 0, f[5]?.toIntOrNull() ?: 0, f[6] == "1", f.getOrNull(7))
     }
 
     fun task(t: SpurTask): String = OfflineCodec.record(
         t.id, t.title, t.description, t.due, b(t.priority), t.app, t.project?.let(::project), t.key,
-        b(t.started), t.pomos?.toString(),
+        b(t.started), t.pomos?.toString(), b(t.event), t.at?.toString(), t.eventId,
     )
 
     fun parseTask(s: String): SpurTask {
@@ -40,6 +40,7 @@ object CacheCodec {
             id = f[0]!!, title = f[1].orEmpty(), description = f[2], due = f[3], priority = f[4] == "1",
             app = f[5], project = f[6]?.let(::parseProject), key = f[7], started = f[8] == "1",
             pomos = f.getOrNull(9)?.toIntOrNull(),
+            event = f.getOrNull(10) == "1", at = f.getOrNull(11)?.toLongOrNull(), eventId = f.getOrNull(12),
         )
     }
 

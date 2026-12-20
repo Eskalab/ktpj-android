@@ -17,6 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +61,7 @@ fun EpicScreen(
     pausing: Boolean = false,
     onPause: () -> Unit = {},
     onResume: () -> Unit = {},
+    onEditGoal: (String?) -> Unit = {},
 ) {
     val c = KtpjTheme.colors
     val t = KtpjTheme.type
@@ -99,6 +104,28 @@ fun EpicScreen(
                         )
                     }
                     Text(project.title, style = t.screenTitle, color = c.fg, modifier = Modifier.semantics { heading() })
+                    // 🏆 Logro: el para qué de la épica (la épica es el trabajo; el logro, lo que consigues). docs/MODELO.md
+                    var editingGoal by remember { mutableStateOf(false) }
+                    Text(
+                        project.goal?.let { "🏆 $it" } ?: "🏆 ¿Qué logras con esto? Toca para escribirlo",
+                        style = t.body, color = if (project.goal != null) c.fg else c.muted,
+                        modifier = Modifier.clip(KtpjShapes.row).clickable(role = Role.Button, onClickLabel = "Escribir el logro") { editingGoal = true }.padding(vertical = 4.dp),
+                    )
+                    if (editingGoal) {
+                        var text by remember { mutableStateOf(project.goal.orEmpty()) }
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { editingGoal = false },
+                            title = { Text("🏆 ¿Qué logras?") },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("El resultado, no el trabajo. Ej. «Tengo pasaporte vigente». Se celebra al terminar la épica.", style = t.caption, color = c.muted)
+                                    androidx.compose.material3.OutlinedTextField(value = text, onValueChange = { v -> text = v.take(140) }, singleLine = true)
+                                }
+                            },
+                            confirmButton = { androidx.compose.material3.TextButton(onClick = { onEditGoal(text.trim().ifBlank { null }); editingGoal = false }) { Text("Guardar") } },
+                            dismissButton = { androidx.compose.material3.TextButton(onClick = { editingGoal = false }) { Text("Cancelar") } },
+                        )
+                    }
                     if (project.paused) {
                         Text(
                             "⏸ En pausa: sus tareas no salen en Hoy ni te recuerdan. Al reanudar eliges desde qué fecha retomas.",

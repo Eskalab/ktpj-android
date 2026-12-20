@@ -307,7 +307,10 @@ object NeonRepository {
                       c.project_id, p.title AS project, p.color AS project_color, p.prefix AS project_prefix,
                       c.key, c.started_at IS NOT NULL AS started, c.done,
                       p.paused_at IS NOT NULL AS project_paused,
-                      (SELECT substring(l FROM 7)::int FROM unnest(c.labels) l WHERE l ~ '^pomos:[0-9]{1,2}$' LIMIT 1) AS pomos"""
+                      (SELECT substring(l FROM 7)::int FROM unnest(c.labels) l WHERE l ~ '^pomos:[0-9]{1,2}$' LIMIT 1) AS pomos,
+                      'evento' = ANY(c.labels) AS is_event,
+                      (EXTRACT(EPOCH FROM c.start_date) * 1000)::bigint AS at_ms,
+                      (SELECT substring(l FROM 8) FROM unnest(c.labels) l WHERE l LIKE 'evento:%' LIMIT 1) AS event_id"""
 
     private fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotBlank() }
 
@@ -325,6 +328,9 @@ object NeonRepository {
         key = row.str("key"),
         started = row.optBoolean("started", false),
         pomos = if (row.isNull("pomos")) null else row.optInt("pomos", 0).takeIf { it > 0 },
+        event = row.optBoolean("is_event", false),
+        at = if (row.isNull("at_ms")) null else row.optLong("at_ms"),
+        eventId = row.str("event_id"),
     )
 
     private fun JSONObject.taskRows(): List<SpurTask> {
@@ -533,6 +539,7 @@ object NeonRepository {
         sql(
             ctx,
             """SELECT p.id, p.title, p.color, p.prefix, p.paused_at IS NOT NULL AS paused,
+                      (SELECT substring(l FROM 3) FROM unnest(string_to_array(p.description, E'\n')) l WHERE l LIKE '🏆 %' LIMIT 1) AS goal,
                       COUNT(c.id) FILTER (WHERE NOT c.archived) AS total,
                       COUNT(c.id) FILTER (WHERE NOT c.archived AND c.done) AS done
                FROM projects p LEFT JOIN cards c ON c.project_id = p.id
@@ -548,9 +555,75 @@ object NeonRepository {
                     total = row.opt("total").toString().toIntOrNull() ?: 0,
                     done = row.opt("done").toString().toIntOrNull() ?: 0,
                     paused = row.optBoolean("paused", false),
+                    goal = row.str("goal"),
                 )
             }
         }
+
+    // ─────────────── Eventos y logros (docs/MODELO.md). Sin migración: se usan columnas que ya existen. ───────────────
+
+    /**
+     * Evento = tarjeta de Spur con la etiqueta "evento" y su hora en start_date (due_date = el día local, para que
+     * las consultas por fecha sigan sirviendo). [happened] = ya pasó: nace hecho y su done_at es la hora del evento
+     * (así cuenta ese día en el calendario y en el progreso). Si va a pasar, queda pendiente hasta confirmar "¿Pasó?".
+     */
+    suspend fun insertEvent(
+        ctx: Context, title: String, description: String?, atMs: Long, day: String, projectId: String?, happened: Boolean,
+    ): Result<String> = insertTask(ctx, title, description, day, high = false, projectId = projectId).mapCatching { id ->
+        sql(
+            ctx,
+            """UPDATE cards SET labels = array_append(array_remove(labels, 'evento'), 'evento'),
+                      start_date = to_timestamp($2::bigint / 1000.0) AT TIME ZONE 'UTC',
+                      done = $3::boolean,
+                      done_at = CASE WHEN $3::boolean THEN to_timestamp($2::bigint / 1000.0) AT TIME ZONE 'UTC' ELSE NULL END
+               WHERE id = $1""",
+            listOf(id, atMs.toString(), happened.toString()),
+        ).getOrThrow()
+        id
+    }
+
+    /** "✓ Pasó": el evento queda hecho a su hora (no a la hora en que confirmas). */
+    suspend fun confirmEvent(ctx: Context, id: String): Result<Unit> =
+        sql(
+            ctx,
+            """UPDATE cards SET done = true, done_at = COALESCE(start_date, NOW())
+               WHERE id = $1 AND 'evento' = ANY(labels)""",
+            listOf(id),
+        ).map { }
+
+    /** Cambiar cuándo pasa (no pasó, se movió): hora y día local. */
+    suspend fun setEventTime(ctx: Context, id: String, atMs: Long, day: String): Result<Unit> =
+        sql(
+            ctx,
+            """UPDATE cards SET start_date = to_timestamp($2::bigint / 1000.0) AT TIME ZONE 'UTC', due_date = $3::timestamp
+               WHERE id = $1 AND 'evento' = ANY(labels)""",
+            listOf(id, atMs.toString(), day),
+        ).map { }
+
+    /** Tarea de antes o de después de un evento (etiqueta "evento:<id>"). */
+    suspend fun linkToEvent(ctx: Context, taskId: String, eventId: String): Result<Unit> =
+        sql(
+            ctx,
+            """UPDATE cards SET labels = array_append(ARRAY(SELECT l FROM unnest(labels) l WHERE l NOT LIKE 'evento:%'), 'evento:' || $2)
+               WHERE id = $1""",
+            listOf(taskId, eventId),
+        ).map { }
+
+    /**
+     * 🏆 Logro de la épica: una línea "🏆 …" al comienzo de projects.description. Las notas que ya tenía la
+     * descripción se conservan tal cual (solo se reemplaza o quita esa línea).
+     */
+    suspend fun setProjectGoal(ctx: Context, projectId: String, goal: String?): Result<Unit> =
+        sql(
+            ctx,
+            """UPDATE projects SET description = NULLIF(btrim(concat_ws(E'\n',
+                      CASE WHEN $2::text IS NULL THEN NULL ELSE '🏆 ' || $2::text END,
+                      NULLIF(array_to_string(ARRAY(
+                        SELECT l FROM unnest(string_to_array(coalesce(description, ''), E'\n')) WITH ORDINALITY u(l, i)
+                        WHERE l NOT LIKE '🏆 %' ORDER BY i), E'\n'), '')), E'\n '), '')
+               WHERE id = $1""",
+            listOf(projectId, goal?.trim()?.replace('\n', ' ')?.ifBlank { null }),
+        ).map { }
 
     suspend fun setProjectPaused(ctx: Context, id: String, paused: Boolean): Result<Unit> =
         sql(

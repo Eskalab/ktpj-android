@@ -91,6 +91,10 @@
             android:name=".DivagarReceiver"
             android:exported="false" />
 
+        <receiver
+            android:name=".EventoReceiver"
+            android:exported="false" />
+
         <activity
             android:name=".DivagarActivity"
             android:exported="false"

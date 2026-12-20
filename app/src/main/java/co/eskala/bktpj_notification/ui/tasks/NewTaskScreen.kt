@@ -140,6 +140,7 @@ fun NewTaskScreen(
                     }
                 }
 
+                if (initial == null) co.eskala.bktpj_notification.ui.components.ModeloTip(co.eskala.bktpj_notification.Tutorial.Kind.TAREA)
                 Field("Qué hay que hacer") {
                     TextBox(title, { title = it.take(200) }, "Ej. Llamar al notario", "Título de la tarea", ImeAction.Next)
                 }

@@ -265,7 +265,9 @@ fun MainScreen(
             if (r.isFailure) Toast.makeText(ctx, "No se pudo marcar: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
             else {
                 // Premio inmediato (y no siempre igual): el cerebro disperso no espera "algún día".
-                Toast.makeText(ctx, co.eskala.bktpj_notification.Progress.onTaskDone(ctx), Toast.LENGTH_LONG).show()
+                val cheer = co.eskala.bktpj_notification.Progress.onTaskDone(ctx)
+                val logro = co.eskala.bktpj_notification.Logro.message(task, tasks + SpurTasks.events.value, projects)
+                Toast.makeText(ctx, logro ?: cheer, Toast.LENGTH_LONG).show()
                 co.eskala.bktpj_notification.Momentos.acted(ctx)
                 co.eskala.bktpj_notification.PagoTarea.forget(task.id)
                 followUpOf = task
@@ -393,6 +395,16 @@ fun MainScreen(
     // 😮‍💨 Divagar: el selector se abre desde Inicio o desde el pomodoro.
     var divagarAsk by remember { mutableStateOf(false) }
     if (divagarAsk) co.eskala.bktpj_notification.ui.home.DivagarDialog(onDismiss = { divagarAsk = false })
+    // 📅 Evento: crear (null) o ver uno. Se guarda el id para que se vea siempre la versión más nueva.
+    var eventOpen by remember { mutableStateOf<String?>(null) }
+    val events by SpurTasks.events.collectAsState()
+    eventOpen?.let { id ->
+        co.eskala.bktpj_notification.ui.home.EventDialog(
+            event = if (id.isEmpty()) null else events.firstOrNull { it.id == id },
+            projects = projects,
+            onDismiss = { eventOpen = null },
+        )
+    }
 
     when (overlay) {
         Overlay.CALENDAR -> {
@@ -551,7 +563,17 @@ fun MainScreen(
                 pausing = pausing,
                 onPause = { setPaused(true) },
                 onResume = { askResume = true },
-                project = project.copy(paused = projects.firstOrNull { it.id == project.id }?.paused ?: project.paused),
+                project = project.copy(
+                    paused = projects.firstOrNull { it.id == project.id }?.paused ?: project.paused,
+                    goal = projects.firstOrNull { it.id == project.id }?.goal ?: project.goal,
+                ),
+                onEditGoal = { goal ->
+                    scope.launch {
+                        val r = NeonRepository.setProjectGoal(ctx, project.id, goal)
+                        if (r.isSuccess) { projects = projects.map { if (it.id == project.id) it.copy(goal = goal) else it }; Toast.makeText(ctx, "🏆 Logro guardado", Toast.LENGTH_SHORT).show() }
+                        else Toast.makeText(ctx, "No se pudo guardar (¿sin red?)", Toast.LENGTH_SHORT).show()
+                    }
+                },
                 cards = epicCards,
                 completing = completingTasks.toSet(),
                 onDone = ::completeTask,
@@ -841,6 +863,7 @@ fun MainScreen(
                     onPagoYes = { completeTask(it.task) },
                     onPagoNo = { co.eskala.bktpj_notification.PagoTarea.dismiss(ctx, it.task.id, it.payment.id) },
                     onDivagar = { divagarAsk = true },
+                    onOpenEvent = { eventOpen = it?.id ?: "" },
                 )
 
                 Tab.TAREAS -> TasksScreen(

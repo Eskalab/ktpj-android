@@ -98,6 +98,7 @@ fun HomeScreen(
     onPagoYes: (co.eskala.bktpj_notification.PagoTarea.Suggestion) -> Unit = {},
     onPagoNo: (co.eskala.bktpj_notification.PagoTarea.Suggestion) -> Unit = {},
     onDivagar: () -> Unit = {},
+    onOpenEvent: (co.eskala.bktpj_notification.SpurTask?) -> Unit = {},
 ) {
     val c = KtpjTheme.colors
     val t = KtpjTheme.type
@@ -129,6 +130,7 @@ fun HomeScreen(
             busy = now != null && now.id in completingTasks,
             onStep = onNowStep,
         )
+        EventosCard(onOpen = onOpenEvent)
         pagos.forEach { p -> PagoSuggestionCard(p, onYes = { onPagoYes(p) }, onNo = { onPagoNo(p) }) }
         DivagarCard(onOpen = onDivagar)
 

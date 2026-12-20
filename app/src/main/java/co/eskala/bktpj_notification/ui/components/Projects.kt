@@ -264,6 +264,7 @@ private fun NewProjectDialog(
             verticalArrangement = Arrangement.spacedBy(KtpjDimens.blockGapSmall),
         ) {
             Text("Nueva épica", style = t.screenTitle, color = c.fg)
+            ModeloTip(co.eskala.bktpj_notification.Tutorial.Kind.EPICA)
             Text("Agrupa los pasos de algo que estás sacando adelante, por ejemplo \"Reparar la lavadora\".", style = t.secondary, color = c.muted)
             BasicTextField(
                 value = name,

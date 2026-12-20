@@ -230,3 +230,18 @@ object PagoMatch {
     /** Primera tarea pendiente que este pago podría cumplir. */
     fun find(tasks: List<SpurTask>, merchant: String?): SpurTask? = tasks.firstOrNull { matches(it.title, merchant) }
 }
+
+// ─────────────────────────── 🏆 Logro: la épica terminada se celebra con su para qué ───────────────────────────
+
+object Logro {
+    /**
+     * Al cerrar [done]: si era lo último pendiente (tareas y eventos) de su épica, el mensaje del logro
+     * ("🏆 ¡Lo lograste! Tengo pasaporte vigente"); si no, null. [pending] = lo que sigue abierto.
+     */
+    fun message(done: SpurTask, pending: List<SpurTask>, projects: List<TaskProject>): String? {
+        val p = done.project ?: return null
+        if (pending.any { it.id != done.id && it.project?.id == p.id }) return null
+        val goal = projects.firstOrNull { it.id == p.id }?.goal
+        return "🏆 ¡Lo lograste! " + (goal ?: "${p.title}: épica terminada")
+    }
+}

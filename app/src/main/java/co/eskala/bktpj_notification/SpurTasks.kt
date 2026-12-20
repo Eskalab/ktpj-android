@@ -26,6 +26,10 @@ data class SpurTask(
     val key: String? = null,          // ID tipo Jira: LAV-3, o SP-12 sin épica
     val started: Boolean = false,     // "en curso"
     val pomos: Int? = null,           // pomodoros estimados (etiqueta "pomos:N")
+    // ── Modelo (ver docs/MODELO.md): Épica (🏆 logro) → Tarea (lo que HACES) y Evento (lo que PASA, con hora). ──
+    val event: Boolean = false,       // es un Evento (etiqueta "evento"), no una tarea
+    val at: Long? = null,             // Evento: cuándo pasa / pasó (start_date, ms UTC)
+    val eventId: String? = null,      // Tarea de un evento (etiqueta "evento:<id>"): de antes o de después
 )
 
 /**
@@ -40,6 +44,7 @@ data class TaskProject(
     val total: Int = 0,
     val done: Int = 0,
     val paused: Boolean = false,   // en pausa: sus tareas no salen en Hoy ni recuerdan
+    val goal: String? = null,      // 🏆 logro: para qué es la épica ("Tengo pasaporte vigente"); projects.description
 )
 
 /** Tarea visible en el día a día: su épica no está en pausa. */
@@ -66,6 +71,10 @@ object SpurTasks {
     private const val REMIND_PREFIX = "remind_"
     private val _tasks = MutableStateFlow<List<SpurTask>>(emptyList())
     val tasks: StateFlow<List<SpurTask>> = _tasks.asStateFlow()
+
+    /** Eventos que todavía no se han confirmado (los que vienen y los que ya llegaron sin "¿Pasó?"). */
+    private val _events = MutableStateFlow<List<SpurTask>>(emptyList())
+    val events: StateFlow<List<SpurTask>> = _events.asStateFlow()
 
     /** Completadas hoy (sección "Terminadas hoy", tachadas). */
     private val _doneToday = MutableStateFlow<List<SpurTask>>(emptyList())
@@ -100,7 +109,9 @@ object SpurTasks {
     /** Muestra [tasks]/[done] con los cambios aún sin subir aplicados encima. */
     private fun show(ctx: Context, tasks: List<SpurTask>, done: List<SpurTask>, ops: List<OutboxOp> = Outbox.pendingOps(ctx)) {
         val (t, d) = OutboxPolicy.applyToTasks(tasks, done, ops) { projectOf(ctx, it) }
-        _tasks.value = t
+        // Un Evento no es una tarea: no sale en Ahora, Hoy, momentos ni pagos; va en su propia lista.
+        _tasks.value = t.filterNot { it.event }
+        _events.value = t.filter { it.event }
         _doneToday.value = d
     }
 
@@ -151,7 +162,7 @@ object SpurTasks {
             val edit = sp.edit()
             list.forEach { task ->
                 when {
-                    task.id !in seen -> {
+                    task.id !in seen && !task.event -> {
                         SpurNotifications.showTask(ctx, task, reminder = false)
                         edit.putLong(REMIND_PREFIX + task.id, now)
                     }
@@ -167,7 +178,49 @@ object SpurTasks {
             Progress.refresh(ctx)
             runCatching { PagoTarea.refresh(ctx, _tasks.value) }
             Momentos.tick(ctx, _tasks.value)
+            Eventos.arm(ctx, _events.value)
         }
+        return r
+    }
+
+    // ── Eventos (docs/MODELO.md). Necesitan red: se escriben directo en la base y luego se sincroniza. ──
+
+    private fun markSeen(ctx: Context, id: String) {
+        val sp = ctx.getSharedPreferences(SEEN_FILE, Context.MODE_PRIVATE)
+        sp.edit().putStringSet(SEEN_KEY, sp.getStringSet(SEEN_KEY, emptySet()).orEmpty() + id).apply()
+    }
+
+    /** Anota algo que ya pasó ([happened]) o que va a pasar, a la hora [atMs]. */
+    suspend fun createEvent(ctx: Context, title: String, description: String?, atMs: Long, projectId: String?, happened: Boolean): Result<String> {
+        val r = NeonRepository.insertEvent(ctx, title, description, atMs, HabitDates.isoOf(atMs), projectId, happened)
+        r.onSuccess { markSeen(ctx, it); sync(ctx) }
+        return r
+    }
+
+    /** "✓ Pasó": queda hecho a su hora y suma al progreso de ese día. */
+    suspend fun confirmEvent(ctx: Context, id: String): Result<Unit> {
+        val r = NeonRepository.confirmEvent(ctx, id)
+        r.onSuccess {
+            _events.value = _events.value.filterNot { it.id == id }
+            Eventos.cancel(ctx, id)
+            sync(ctx)
+        }
+        return r
+    }
+
+    suspend fun moveEvent(ctx: Context, id: String, atMs: Long): Result<Unit> {
+        val r = NeonRepository.setEventTime(ctx, id, atMs, HabitDates.isoOf(atMs))
+        r.onSuccess { Eventos.cancel(ctx, id); sync(ctx) }
+        return r
+    }
+
+    /** Tarea de antes (vence el día del evento) o de después (al día siguiente) de [event]. */
+    suspend fun addEventTask(ctx: Context, event: SpurTask, title: String, after: Boolean): Result<String> {
+        val day = event.at?.let { HabitDates.isoOf(it) } ?: event.due
+        val due = if (after && day != null) HabitDates.plusDays(day, 1) else day
+        val r = NeonRepository.insertTask(ctx, title, null, due, high = false, projectId = event.project?.id)
+            .mapCatching { id -> NeonRepository.linkToEvent(ctx, id, event.id).getOrThrow(); id }
+        r.onSuccess { markSeen(ctx, it); sync(ctx) }
         return r
     }
 

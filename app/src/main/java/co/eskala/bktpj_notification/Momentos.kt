@@ -77,7 +77,7 @@ object Momentos {
     fun another(ctx: Context, skipId: String?) {
         acted(ctx)
         val today = HabitDates.today()
-        val tasks = SpurTasks.tasks.value.ifEmpty { OfflineCache.get(ctx).tasks.orEmpty() }
+        val tasks = SpurTasks.tasks.value.ifEmpty { OfflineCache.get(ctx).tasks.orEmpty().filterNot { it.event } }
         val skipped = (sp(ctx).getStringSet("skipped_$today", emptySet()).orEmpty() + listOfNotNull(skipId))
         sp(ctx).edit().putStringSet("skipped_$today", skipped).apply()
         val task = NextStep.pick(tasks, today, skipped) ?: return

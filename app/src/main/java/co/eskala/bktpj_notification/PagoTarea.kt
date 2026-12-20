@@ -55,7 +55,7 @@ object PagoTarea {
     /** Pago recién capturado en el celular: si cumple una tarea, preguntar en una notificación. */
     fun onCapture(ctx: Context, c: Capture) {
         if (BuildConfig.IS_QA || c.status != CaptureStatus.OK || c.transfer || c.tx.type != "cargo") return
-        val tasks = SpurTasks.tasks.value.ifEmpty { OfflineCache.get(ctx).tasks.orEmpty() }
+        val tasks = SpurTasks.tasks.value.ifEmpty { OfflineCache.get(ctx).tasks.orEmpty().filterNot { it.event } }
         val text = listOfNotNull(c.tx.merchant, c.note).joinToString(" ")
         val task = tasks.filter { it.active }.firstOrNull { key(it.id, c.id) !in dismissed(ctx) && PagoMatch.matches(it.title, text) } ?: return
         val id = NOTIF_BASE + (task.id.hashCode() and 0xFF)
